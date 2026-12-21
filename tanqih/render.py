@@ -9,6 +9,7 @@ from pathlib import Path
 import numpy as np
 
 from .config import output_dir, settings
+from .items import is_benefit_done, is_cut, kind_of
 from .media import ffmpeg_exe, popen, probe, run
 from .util import fmt
 
@@ -26,7 +27,7 @@ SAME = {".mp3": "mp3", ".m4a": "m4a", ".aac": "m4a", ".mp4": "m4a", ".m4v": "m4a
 
 def merged_cuts(items, duration):
     cuts = sorted([max(0.0, i["start"]), min(duration, i["end"])]
-                  for i in items if i["status"] == "approved" and i["end"] > i["start"])
+                  for i in items if is_cut(i) and i["end"] > i["start"])
     out = []
     for a, b in cuts:
         if out and a <= out[-1][1]:
@@ -121,7 +122,7 @@ def render(media, st, progress):
 
     removed = sum(b - a for a, b in cuts)
     log_path = out_dir / f"{src.stem} - سجل القص.csv"
-    approved = sorted((i for i in st["items"] if i["status"] == "approved"), key=lambda i: i["start"])
+    approved = sorted((i for i in st["items"] if is_cut(i)), key=lambda i: i["start"])
     with open(log_path, "w", encoding="utf-8-sig", newline="") as f:
         w = csv.writer(f)
         w.writerow(["البند", "الوصف", "التصنيف", "بداية (الأصل)", "نهاية (الأصل)", "المدة",
@@ -152,9 +153,6 @@ def render(media, st, progress):
     return res
 
 
-BENEFIT = "فائدة"
-
-
 def write_markers(media, st):
     """Labels on the ORIGINAL recording's timeline: Audacity (File > Import > Labels) and an EDL that
     DaVinci Resolve reads as timeline markers (Timeline > Import > Timeline Markers from EDL;
@@ -163,9 +161,11 @@ def write_markers(media, st):
     out_dir = output_dir(src)
     rows = []
     for it in sorted(st["items"], key=lambda i: i["start"]):
-        if it.get("category") == BENEFIT:
+        if kind_of(it) == "benefit":
             kind, color = "فائدة", "ResolveColorYellow"
-        elif it["status"] == "approved":
+        elif kind_of(it) == "":
+            kind, color = "لم يُفرز", "ResolveColorPurple"
+        elif is_cut(it):
             kind, color = "قص", "ResolveColorRed"
         elif it["status"] == "kept":
             kind, color = "يبقى", "ResolveColorGreen"
@@ -194,10 +194,10 @@ def write_markers(media, st):
 
 
 def write_benefits(media, st, ext, enc_args, sr_out):
-    """The items marked فائدة, joined into one file with a short pause between them, plus an index."""
+    """The benefits whose edges were set, joined into one file with a short pause between them, plus an index."""
     src = Path(media)
     segs = sorted(([i["start"], i["end"], i.get("label", "")] for i in st["items"]
-                   if i.get("category") == BENEFIT and i["end"] - i["start"] > 0.5), key=lambda x: x[0])
+                   if is_benefit_done(i) and i["end"] - i["start"] > 0.5), key=lambda x: x[0])
     if not segs:
         return None
     out_dir = output_dir(src)

@@ -17,7 +17,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 from . import __version__, assist, cutlist, seamcheck
 from .config import (MODELS, REPO, SR, UI, add_folder, file_id, id_path, is_allowed, library, load_json,
                      media_files, output_dir, remove_folder, save_settings, settings, work_dir)
-from .items import auto_propose, load_state, merge_list, save_state, suggest
+from .items import auto_propose, default_kind, kind_of, load_state, merge_list, row_ids, save_state, suggest
 from .media import ensure_wav, frame_db, read_wav
 from .transcribe import load_transcript
 
@@ -150,7 +150,13 @@ def file_summary(p):
         "items": len(items),
         "approved": sum(1 for i in items if i["status"] == "approved"),
         "kept": sum(1 for i in items if i["status"] == "kept"),
-        "open": sum(1 for i in items if i["status"] in ("proposed", "pending")),
+        # what still needs the reviewer: undecided cuts and unsorted items (benefits never hold an export back)
+        "open": sum(1 for i in items if i["status"] in ("proposed", "pending") and kind_of(i) != "benefit"),
+        "cuts": sum(1 for i in items if kind_of(i) == "cut"),
+        "cuts_done": sum(1 for i in items if kind_of(i) == "cut" and i["status"] in ("approved", "kept")),
+        "benefits": sum(1 for i in items if kind_of(i) == "benefit"),
+        "benefits_done": sum(1 for i in items if kind_of(i) == "benefit" and i["status"] == "kept"),
+        "unsorted": sum(1 for i in items if kind_of(i) == ""),
         "rendered": renders[-1]["file"] if renders else None,
     }
 
@@ -195,7 +201,7 @@ def merge_save(disk, body):
         seen.add(it["id"])
         d = dk.get(it["id"])
         if (d and not it.get("edited") and it.get("status") not in ("approved", "kept")
-                and d.get("proposed_by") != it.get("proposed_by")):
+                and d.get("proposed_by") != it.get("proposed_by") and kind_of(d) == kind_of(it)):
             out.append(d)      # a job refined it after the page loaded
         else:
             out.append(it)
@@ -341,7 +347,13 @@ class H(BaseHTTPRequestHandler):
                 if st is None and m.with_suffix(".txt").exists():
                     st = import_sidecar(m)
                 st = st or {}
-                return self.send(200, {"list": st.get("list") or {"text": ""}, "duration": st.get("duration")})
+                lst = dict(st.get("list") or {"text": ""})
+                # the sorting as it stands: the list dialog's, then what was changed on the items since
+                # (an older state's undecided item has no kind yet: the dialog's own guess stands for it)
+                lst["kinds"] = dict(lst.get("kinds") or {}, **{i["id"]: kind_of(i) for i in st.get("items", [])
+                                                               if i.get("source") == "list" and
+                                                               ("kind" in i or i["status"] in ("approved", "kept"))})
+                return self.send(200, {"list": lst, "duration": st.get("duration")})
             if parts[:2] == ["api", "clip"] and len(parts) == 3:
                 m = media_of(parts[2])
                 t0, t1 = float(q["from"]), float(q["to"])
@@ -377,6 +389,8 @@ class H(BaseHTTPRequestHandler):
             if parts == ["api", "list", "parse"]:
                 rows, ignored = cutlist.parse_text(b.get("text", ""), b.get("remaining", False), b.get("two_part", "ms"))
                 cutlist.check(rows, b.get("duration"))
+                for r, iid in zip(rows, row_ids(rows)):
+                    r["id"], r["kind"] = iid, default_kind(r)
                 return self.send(200, {"rows": rows, "ignored": ignored})
             if parts == ["api", "prepare-many"]:
                 n = 0
@@ -404,8 +418,9 @@ class H(BaseHTTPRequestHandler):
             if act == "list":
                 with state_lock:
                     st = load_state(m)
+                    kinds = {str(k): v for k, v in (b.get("kinds") or {}).items() if v in ("cut", "benefit", "")}
                     st["list"] = {"text": b.get("text", ""), "remaining": bool(b.get("remaining")),
-                                  "two_part": b.get("two_part", "ms")}
+                                  "two_part": b.get("two_part", "ms"), "kinds": kinds}
                     if not st["list"]["text"].strip():
                         st["list"]["text"] = ""   # an empty list never re-imports the .txt next to the file
                         st["list"]["cleared"] = True

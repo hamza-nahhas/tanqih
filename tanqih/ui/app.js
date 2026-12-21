@@ -39,7 +39,7 @@ function readPalette() {
     approx: v('approx'), approxText: v('approx-text'), wave: v('wave'), waveCut: v('wave-cut'), waveKept: v('wave-kept'),
     handle: v('handle'), rulerBg: v('ruler-bg'), rulerText: v('ruler-text'), playhead: v('playhead'), hover: v('hover-line'),
     sel: v('sel'), selFill: v('sel-fill'), ovBg: v('wave-bg'), ovBar: v('ov-bar'), ovFrame: v('ov-frame'),
-    ok: v('ok'), prop: v('prop'), pend: v('pend'), kept: v('kept'),
+    ok: v('ok'), prop: v('prop'), pend: v('pend'), kept: v('kept'), ben: v('ben'),
   };
 }
 readPalette();
@@ -50,8 +50,67 @@ const S = {
   items: [], cur: null,            // cur: item object or {free:true, window:[a,b]}
   clip: null, clips: new Map(),    // clip: {from,to,sr,data,buffer,mn,mx,gain}
   view: [0, 1], playhead: 0,
-  filter: 'all',
+  filter: 'all', tab: 'cut',       // tab: the kind shown in the list: cut | benefit | '' (not sorted)
 };
+
+/* ---------- cut or benefit ---------- */
+// A benefit is never cut: its edges are set for the benefits file and «done» is status kept.
+// Mirrors kind_of / set_kind / is_cut in tanqih/items.py.
+const BENEFIT = 'فائدة';
+const kindOf = it => it.kind != null ? it.kind : (it.category === BENEFIT ? 'benefit' : 'cut');
+const isCut = it => it.status === 'approved' && (kindOf(it) === 'cut' || it.kind == null);
+const isOpen = it => it.status === 'proposed' || it.status === 'pending';
+const keptLook = it => it.status === 'kept' || kindOf(it) !== 'cut';   // drawn as staying in the recording
+function setKind(it, kind) {
+  if (kindOf(it) === kind) { it.kind = kind; return; }   // an older item keeps its decision
+  it.kind = kind;
+  if (kind !== 'cut' && it.action !== 'decide') { it.act_was = it.action; it.action = 'decide'; }
+  else if (kind === 'cut' && 'act_was' in it) { it.action = it.act_was || 'cut'; delete it.act_was; }
+  if (kind === 'benefit') {
+    if (it.category !== BENEFIT) it.cat_was = it.category;
+    it.category = BENEFIT; it.status = 'pending'; return;
+  }
+  if (it.category === BENEFIT) { it.category = it.cat_was || 'أخرى'; delete it.cat_was; }
+  it.status = kind === '' ? 'pending'
+    : (['auto', 'ai', 'agent'].includes(it.proposed_by) || (!it.point && it.action !== 'decide')) ? 'proposed' : 'pending';
+}
+function statusText(it) {
+  const k = kindOf(it);
+  if (k === '') return 'لم يُفرز';
+  if (k === 'benefit') return it.status === 'kept' ? 'حُددت' : 'لم تُحدد';
+  return STATUS[it.status];
+}
+const TABS = [['cut', '✂ القصّات'], ['benefit', '⭐ الفوائد'], ['', '؟ لم يُفرز']];
+const FILTERS = {
+  cut: [['all', 'الكل'], ['open', 'لم يُحسم'], ['approved', 'يُقص'], ['kept', 'لا يُقص']],
+  benefit: [['all', 'الكل'], ['open', 'لم تُحدد'], ['kept', 'حُددت']],
+  '': [],
+};
+function renderTabs() {
+  const n = { cut: 0, benefit: 0, '': 0 };
+  for (const i of S.items) n[kindOf(i)]++;
+  $('#tabs').innerHTML = TABS.filter(([k]) => k !== '' || n[''] || S.tab === '')
+    .map(([k, t]) => `<button data-k="${k}" class="${k === S.tab ? 'on' : ''}${k === '' ? ' todo' : ''}">${t} <b>${n[k]}</b></button>`).join('');
+  $('#filters').innerHTML = FILTERS[S.tab].map(([f, t]) => `<button data-f="${f}" class="${f === S.filter ? 'on' : ''}">${t}</button>`).join('');
+  $('#filters').classList.toggle('hidden', !FILTERS[S.tab].length);
+}
+function setTab(k, select = true) {
+  S.tab = k; S.filter = 'all';
+  renderTabs(); renderList();
+  if (select) { const vis = visibleItems(); const it = vis.find(isOpen) || vis[0]; if (it) selectItem(it); }
+}
+// Sort the current item; in the unsorted tab go on to the next one, as in the list dialog.
+function sortCur(kind) {
+  const it = S.cur; if (!it || it.free) return;
+  const vis = visibleItems(), at = vis.indexOf(it);
+  snap(); setKind(it, kind); changed();
+  if (!visibleItems().includes(it)) {
+    const rest = visibleItems(), nxt = rest[Math.min(Math.max(at, 0), rest.length - 1)];
+    if (nxt) selectItem(nxt);
+    else if (S.tab === '') { setTab('cut'); toast('فُرزت البنود كلها. ابدأ بالقصّات.'); }
+    else { renderHead(); }
+  }
+}
 let ctx = null;
 const audio = { sources: [], playing: false, segs: null, t0: 0 };
 
@@ -126,7 +185,8 @@ function renderHome() {
     for (const x of f.files) {
       const tr = document.createElement('tr'); tr.dataset.id = x.id;
       const job = JOBS[x.id], stt = fileStatus(x, job);
-      const prog = x.items ? `<span class="mini"><i style="width:${(x.approved + x.kept) / x.items * 100}%"></i></span> ${x.approved + x.kept}/${x.items}` : '—';
+      const prog = x.items ? `<span class="mini"><i style="width:${x.cuts ? x.cuts_done / x.cuts * 100 : 100}%"></i></span> ${x.cuts_done}/${x.cuts}` +
+        (x.benefits ? ` <span class="hint">· ⭐ ${x.benefits_done}/${x.benefits}</span>` : '') + (x.unsorted ? ` <span class="hint">· ؟ ${x.unsorted}</span>` : '') : '—';
       tr.innerHTML = `<td class="nm"></td><td class="ltr">${x.duration ? fmt(x.duration) : '—'}</td>
         <td>${x.has_list ? `${x.list_rows} وقتًا` : '<span class="hint">—</span>'}</td><td>${prog}</td>
         <td><span class="pill ${stt.cls}">${stt.txt}</span></td>
@@ -160,10 +220,12 @@ async function openFile(id) {
   S.clips.clear(); S.clip = null; S.cur = null; undoStack.length = 0;
   S.items = S.state ? S.state.items : [];
   $('#saveState').textContent = '';
-  renderList(); renderStats(); drawOverview();
+  S.tab = S.items.some(i => kindOf(i) === '') ? '' : 'cut'; S.filter = 'all';
+  renderTabs(); renderList(); renderStats(); drawOverview();
   $('#panel').classList.add('hidden'); $('#empty').classList.remove('hidden');
   renderEmpty();
-  const first = S.items.find(i => i.status === 'pending' || i.status === 'proposed') || S.items[0];
+  const vis = visibleItems();
+  const first = vis.find(isOpen) || vis[0];
   if (first) selectItem(first);
 }
 function renderEmpty() {
@@ -189,18 +251,21 @@ async function flushSave() { if (saveTimer) { clearTimeout(saveTimer); saveTimer
 
 /* ---------- list & stats ---------- */
 function visibleItems() {
-  return S.items.filter(i => S.filter === 'all' || (S.filter === 'open' ? (i.status === 'proposed' || i.status === 'pending') : i.status === S.filter));
+  return S.items.filter(i => kindOf(i) === S.tab &&
+    (S.filter === 'all' || (S.filter === 'open' ? isOpen(i) : i.status === S.filter)));
 }
 function renderList() {
   const ol = $('#list');
   ol.innerHTML = '';
   for (const it of visibleItems()) {
     const li = document.createElement('li');
-    li.className = 'st-' + it.status + (S.cur === it ? ' sel' : '');
+    const k = kindOf(it);
+    li.className = 'st-' + (k === '' ? 'pending' : k === 'benefit' ? (it.status === 'kept' ? 'approved' : 'pending') : it.status) +
+      (k === 'benefit' ? ' ben' : '') + (S.cur === it ? ' sel' : '');
     li.innerHTML = `<span class="n">${it.n || '+'}</span><span class="l"></span><span class="d">${dur(it.end - it.start)}</span>` +
       `<span class="t">${fmt(it.start)} → ${fmt(it.end)}</span>`;
     li.querySelector('.l').textContent = it.label || it.category || 'بدون وصف';
-    li.title = `${STATUS[it.status]} — ${it.category || ''}`;
+    li.title = `${statusText(it)} — ${it.category || ''}`;
     li.onclick = () => selectItem(it);
     it._li = li;
     ol.appendChild(li);
@@ -209,12 +274,16 @@ function renderList() {
 function renderStats() {
   if (!S.state) { $('#stats').innerHTML = ''; return; }
   const c = { approved: 0, proposed: 0, pending: 0, kept: 0 };
-  for (const i of S.items) c[i.status]++;
-  const removed = mergedCuts(S.items.filter(i => i.status === 'approved')).reduce((a, [x, y]) => a + y - x, 0);
+  const cuts = S.items.filter(i => kindOf(i) === 'cut'), bens = S.items.filter(i => kindOf(i) === 'benefit');
+  const unsorted = S.items.filter(i => kindOf(i) === '').length;
+  for (const i of cuts) c[i.status]++;
+  const removed = mergedCuts(S.items.filter(isCut)).reduce((a, [x, y]) => a + y - x, 0);
   const D = S.state.duration;
-  const n = S.items.length || 1;
-  $('#stats').innerHTML = `<div>حُسم <b>${c.approved + c.kept}</b> من <b>${S.items.length}</b>` +
+  const n = cuts.length || 1;
+  $('#stats').innerHTML = (unsorted ? `<div class="todoLine">${unsorted} لم يُفرز بعد: قص (1) أم فائدة (2)؟</div>` : '') +
+    `<div>القصّات: حُسم <b>${c.approved + c.kept}</b> من <b>${cuts.length}</b>` +
     (c.pending ? ` · <span style="color:var(--pend)">${c.pending} يحتاج قرارك</span>` : '') + `</div>` +
+    (bens.length ? `<div>الفوائد: حُددت <b>${bens.filter(i => i.status === 'kept').length}</b> من <b>${bens.length}</b></div>` : '') +
     `<div class="prog"><i style="width:${c.approved / n * 100}%;background:var(--ok)"></i><i style="width:${c.kept / n * 100}%;background:var(--kept)"></i></div>` +
     `<div>يُحذف <b>${fmt(removed)}</b> · يبقى <b>${fmt(D - removed)}</b></div>`;
 }
@@ -228,7 +297,7 @@ function mergedCuts(items) {
 /* ---------- saving ---------- */
 let saveTimer = null;
 function changed(rerenderList = true) {
-  if (rerenderList) renderList();
+  if (rerenderList) { renderTabs(); renderList(); }
   renderStats(); drawOverview(); drawWave(); renderTranscript(false); renderHead();
   $('#saveState').textContent = 'غير محفوظ…';
   clearTimeout(saveTimer);
@@ -281,7 +350,14 @@ function renderHead() {
   const cats = CFG.categories.includes(it.category) || !it.category ? CFG.categories : [it.category, ...CFG.categories];
   $('#iCat').innerHTML = cats.map(c => `<option${c === it.category ? ' selected' : ''}>${escapeHtml(c)}</option>`).join('');
   $('#iConf').textContent = CONF[it.confidence] || ''; $('#iConf').className = 'conf ' + (it.confidence || '');
-  $('#iStatus').textContent = STATUS[it.status]; $('#iStatus').className = 'status ' + it.status;
+  const k = kindOf(it);
+  $('#iStatus').textContent = statusText(it);
+  $('#iStatus').className = 'status ' + (k === '' ? 'pending' : k === 'benefit' ? (it.status === 'kept' ? 'approved' : 'pending') : it.status);
+  $$('#iKind button').forEach(b => b.classList.toggle('on', b.dataset.k === k));
+  $('#dApprove').classList.toggle('hidden', k === ''); $('#dKeep').classList.toggle('hidden', k !== 'cut');
+  $('#dSortCut').classList.toggle('hidden', k !== ''); $('#dSortBen').classList.toggle('hidden', k !== '');
+  $('#dApprove').textContent = k === 'benefit' ? '✓ حُددت' : '✓ يُقص';
+  $('#dApprove').title = k === 'benefit' ? 'Enter: حُدد مدى الفائدة. لا تُقص، وتُكتب في ملف الفوائد عند التصدير.' : 'Enter';
   const raw = it.raw || {};
   const listTxt = raw.start ? `في القائمة: <span class="ltr">${raw.start}${raw.end ? ' – ' + raw.end : ''}</span>` +
     (raw.time_ref === 'remaining' ? ' (وقت متبقٍّ، حُوّل إلى <span class="ltr">' + fmt(it.approx[0]) + (it.point ? '' : ' – ' + fmt(it.approx[1])) + '</span>)' : '') : it.source === 'ai' ? 'اقترحه المساعد' : 'أضيف يدويًا';
@@ -289,8 +365,10 @@ function renderHead() {
     (it.events && it.events.length ? ' · سُمع: ' + it.events.map(e => `${e.kind} <span class="ltr">${fmt(e.start)}</span>`).join('، ') : '') +
     (it.orphan ? ' · <b class="errc">حُذف من القائمة</b>' : '') + (it.proposed_by === 'ai' || it.proposed_by === 'agent' ? ' · حدّده المساعد' : it.proposed_by === 'auto' ? ' · اقتراح آلي' : '');
   const r = $('#iReason');
-  r.textContent = (it.action === 'decide' && it.status === 'pending' ? 'يحتاج قرارك: ' : '') + (it.reason || '');
-  r.classList.toggle('decide', it.action === 'decide');
+  r.textContent = (k === '' ? 'افرزه أولًا: قص (1) أم فائدة (2)؟ '
+    : k === 'benefit' ? (it.status === 'kept' ? '' : 'حدّد بداية الفائدة ونهايتها ثم «حُددت». الفائدة لا تُقص. ')
+    : it.action === 'decide' && it.status === 'pending' ? 'يحتاج قرارك: ' : '') + (it.reason || '');
+  r.classList.toggle('decide', k !== 'cut' || it.action === 'decide');
   if (document.activeElement !== $('#iNote')) $('#iNote').value = it.note || '';
   $('#tStart').textContent = fmt(it.start, 2); $('#tEnd').textContent = fmt(it.end, 2);
   $('#dDelete').classList.toggle('hidden', it.source !== 'manual');
@@ -449,7 +527,7 @@ function playFrom(t) {
   const c = S.clip; if (!c) return;
   let segs = [[t, c.to]];
   if ($('#skipCuts').checked) {
-    const cuts = mergedCuts(S.items.filter(i => i.status !== 'kept' && i.end > t && i.start < c.to));
+    const cuts = mergedCuts(S.items.filter(i => !keptLook(i) && i.end > t && i.start < c.to));
     segs = []; let p = t;
     for (const [a, b] of cuts) { if (b <= p) continue; if (a > p) segs.push([p, a]); p = Math.max(p, b); }
     if (p < c.to) segs.push([p, c.to]);
@@ -494,7 +572,7 @@ function drawWave() {
   // other items' cuts
   for (const it of S.items) {
     if (it === S.cur || it.end < v0 || it.start > v1) continue;
-    g.fillStyle = it.status === 'kept' ? P.keptFill2 : P.cutFill2;
+    g.fillStyle = keptLook(it) ? P.keptFill2 : P.cutFill2;
     g.fillRect(t2x(it.start), top, t2x(it.end) - t2x(it.start), h);
   }
   const it = S.cur;
@@ -506,7 +584,7 @@ function drawWave() {
     g.fillStyle = P.approxText; g.font = '11px Segoe UI'; g.fillText('الوقت التقريبي', Math.max(2, ax0 + 3), top + h - 4);
     // proposed cut
     const x0 = t2x(it.start), x1 = t2x(it.end);
-    g.fillStyle = it.status === 'kept' ? P.keptFill : P.cutFill;
+    g.fillStyle = keptLook(it) ? P.keptFill : P.cutFill;
     g.fillRect(x0, top, x1 - x0, h);
   }
   // sounds named by the sound-event model
@@ -531,7 +609,7 @@ function drawWave() {
     }
     const y0 = mid - clamp(hi * c.gain, -1, 1) * h / 2, y1 = mid - clamp(lo * c.gain, -1, 1) * h / 2;
     const inCut = it && !it.free && t >= it.start && t <= it.end;
-    g.fillStyle = inCut ? (it.status === 'kept' ? P.waveKept : P.waveCut) : P.wave;
+    g.fillStyle = inCut ? (keptLook(it) ? P.waveKept : P.waveCut) : P.wave;
     g.fillRect(x, y0, 1, Math.max(1, y1 - y0));
   }
   // cut handles
@@ -653,7 +731,8 @@ function drawOverview() {
   const col = { approved: P.ok, proposed: P.prop, pending: P.pend, kept: P.kept };
   for (const it of S.items) {
     const x0 = it.start / D * W, x1 = Math.max(x0 + 2, it.end / D * W);
-    g.globalAlpha = 0.35; g.fillStyle = col[it.status]; g.fillRect(x0, 0, x1 - x0, H);
+    const k = kindOf(it);
+    g.globalAlpha = 0.35; g.fillStyle = k === 'benefit' ? P.ben : k === '' ? P.pend : col[it.status]; g.fillRect(x0, 0, x1 - x0, H);
     g.globalAlpha = 1; g.fillRect(x0, 0, x1 - x0, 3);
   }
   for (const ev of S.events || []) {
@@ -701,7 +780,7 @@ function renderTranscript(scroll) {
     box.appendChild(n);
   }
   const it = S.cur && !S.cur.free ? S.cur : null;
-  const others = S.items.filter(i => i !== it && i.status !== 'kept' && i.end > c.from && i.start < c.to);
+  const others = S.items.filter(i => i !== it && !keptLook(i) && i.end > c.from && i.start < c.to);
   let para = null, prevEnd = null, markedStart = false, markedEnd = false;
   const newPara = t => {
     para = document.createElement('p'); para.className = 'para';
@@ -811,7 +890,7 @@ function undo() {
   else if (!S.cur || !S.cur.free) { $('#panel').classList.add('hidden'); $('#empty').classList.remove('hidden'); }
   toast(`تم التراجع (يمكنك التراجع ${undoStack.length} خطوة أخرى)`);
 }
-function touch(it) { if (it && !it.free && it.status === 'pending' && it.action !== 'decide') it.status = 'proposed'; if (it) it.edited = true; }
+function touch(it) { if (it && !it.free && it.status === 'pending' && it.action !== 'decide' && kindOf(it) === 'cut') it.status = 'proposed'; if (it) it.edited = true; }
 function nudge(edge, d) {
   const it = S.cur; if (!it || it.free) return;
   snap();
@@ -845,13 +924,17 @@ function snapEdges() {
 }
 function decide(status, next = true) {
   const it = S.cur; if (!it || it.free) return;
+  const k = kindOf(it);
+  if (k === '' && status !== 'pending') return toast('افرز البند أولًا: ✂ قص (1) أو ⭐ فائدة (2)');
+  if (k === 'benefit') { if (status === 'kept') return; if (status === 'approved') status = 'kept'; }
+  const vis = visibleItems(), at = vis.indexOf(it);
   snap();
   it.status = status; it.edited = true;
   changed();
   if (next) {
-    const vis = visibleItems(), idx = S.items.indexOf(it);
-    const nxt = S.items.slice(idx + 1).find(i => i.status === 'proposed' || i.status === 'pending') || vis[vis.indexOf(it) + 1];
-    if (nxt) selectItem(nxt);
+    const rest = visibleItems();
+    const nxt = vis.slice(at + 1).find(i => isOpen(i) && rest.includes(i)) || rest[rest.indexOf(it) + 1] || rest[Math.min(at, rest.length - 1)];
+    if (nxt && nxt !== it) selectItem(nxt);
   }
 }
 function step(d) {
@@ -872,7 +955,10 @@ function newCut(a, b, label = 'قص مضاف', category = 'أخرى', approved =
     status: approved ? 'approved' : 'proposed', confidence: 'none', reason: 'أضيف يدويًا من الواجهة.', source: 'manual', note: '',
     window: c && a >= c.from && b <= c.to ? [c.from, c.to] : [Math.max(0, a - 60), Math.min(D, b + 60)], edited: true,
   };
+  it.kind = 'cut';
+  if (category === BENEFIT) setKind(it, 'benefit');
   S.items.push(it); S.items.sort((p, q) => p.start - q.start);
+  if (kindOf(it) !== S.tab) { S.tab = kindOf(it); S.filter = 'all'; }
   changed(); selectItem(it);
   toast('أُضيف القص. عدّل حدّيه إن شئت ثم استمع للوصلة.');
 }
@@ -887,6 +973,7 @@ function openAdd(a, b) {
   const has = a != null;
   $('#aStart').value = has ? fmt(a, 2) : ''; $('#aEnd').value = has ? fmt(b, 2) : '';
   $('#aLabel').value = ''; $('#aErr').textContent = '';
+  if (S.tab === 'benefit') { $('#aCat').value = BENEFIT; $('#aApprove').checked = false; }
   $('#addDlg').classList.remove('hidden');
   setTimeout(() => (has ? $('#aLabel') : $('#aStart')).focus(), 0);
 }
@@ -1021,7 +1108,7 @@ async function copyText(t) {
 }
 
 /* list of times */
-const LD = { fid: null, duration: null, timer: null };
+const LD = { fid: null, duration: null, timer: null, kinds: {}, rows: [], sel: 0 };
 async function openList(fid, name, duration) {
   if (fid === S.fid) await flushSave();
   const d = await api('/api/list/' + fid);
@@ -1031,6 +1118,7 @@ async function openList(fid, name, duration) {
   $('#lRemaining').checked = !!d.list.remaining;
   $('#lTwo').value = d.list.two_part || 'ms';
   $('#lNote').textContent = d.list.source ? `قُرئت من ${d.list.source}` : '';
+  LD.kinds = { ...(d.list.kinds || {}) }; LD.sel = 0;
   openModal('#listDlg');
   previewList();
   setTimeout(() => $('#lText').focus(), 0);
@@ -1040,31 +1128,79 @@ async function previewList() {
   const r = await api('/api/list/parse', { text: $('#lText').value, remaining: $('#lRemaining').checked, two_part: $('#lTwo').value, duration: LD.duration });
   const tb = $('#lPreview');
   const conv = r.rows.some(x => x.time_ref === 'remaining') && LD.duration;
-  tb.innerHTML = `<thead><tr><th>#</th><th>الوقت</th>${conv ? '<th>بعد التحويل</th>' : ''}<th>الوصف</th><th>التصنيف</th></tr></thead><tbody></tbody>`;
-  const ACT = { cut: '', find: ' · يُحدَّد مداه', decide: ' · يحتاج قرارك' };
+  tb.innerHTML = `<thead><tr><th>#</th><th>الوقت</th>${conv ? '<th>بعد التحويل</th>' : ''}<th>الوصف</th><th>النوع</th></tr></thead><tbody></tbody>`;
+  LD.rows = r.rows.filter(x => x.id);
+  for (const x of LD.rows) if (!(x.id in LD.kinds)) LD.kinds[x.id] = x.kind;   // not sorted by anyone yet: the guess
+  LD.sel = clamp(LD.sel, 0, Math.max(0, LD.rows.length - 1));
   for (const x of r.rows) {
     const tr = document.createElement('tr');
     if (x.problem) tr.className = 'bad';
     const t = x.start_txt + (x.end_txt ? ' – ' + x.end_txt : '') + (x.time_ref === 'remaining' ? ' ⟲' : '');
-    tr.innerHTML = `<td>${x.n}</td><td class="ltr"></td>${conv ? `<td class="ltr">${x.resolved ? fmt(x.resolved[0]) + (x.end != null ? ' – ' + fmt(x.resolved[1]) : '') : ''}</td>` : ''}<td class="lb"></td><td class="hint"></td>`;
+    tr.innerHTML = `<td>${x.n}</td><td class="ltr"></td>${conv ? `<td class="ltr">${x.resolved ? fmt(x.resolved[0]) + (x.end != null ? ' – ' + fmt(x.resolved[1]) : '') : ''}</td>` : ''}<td class="lb"></td>` +
+      `<td class="kind">${x.id ? '<button data-k="cut" title="1">✂ قص</button><button data-k="benefit" title="2">⭐ فائدة</button>' : ''}</td>`;
     tr.children[1].textContent = t;
     tr.querySelector('.lb').textContent = x.label + (x.problem ? ` ⚠ ${x.problem}` : '');
-    tr.lastElementChild.textContent = x.category + ACT[x.action];
+    if (x.id) { tr.dataset.id = x.id; x._tr = tr; }
     tb.tBodies[0].appendChild(tr);
   }
+  paintKinds();
   const bad = r.rows.filter(x => x.problem).length;
   $('#lSummary').innerHTML = `<b>${r.rows.length}</b> بندًا` + (bad ? ` · <span class="errc">${bad} فيها مشكلة ولن تُضاف</span>` : '') +
     (r.ignored.length ? ` · ${r.ignored.length} سطرًا بلا وقت تُجوهل <details class="ign"><summary>عرضها</summary>${r.ignored.map(x => `<div>${escapeHtml(x.line)}</div>`).join('')}</details>` : '') +
     (!LD.duration ? '<div>المدة غير معروفة قبل التجهيز، فلا يمكن فحص الأوقات أو تحويل الوقت المتبقي بعد.</div>' : '') +
     (r.rows.length ? '<div>⟲ = من الوقت المتبقي</div>' : '');
 }
+// Sorting in the list dialog: a click, or ↑/↓ and 1/2 when the cursor is not in the text.
+function paintKinds() {
+  const n = { cut: 0, benefit: 0, '': 0 };
+  LD.rows.forEach((x, i) => {
+    const k = LD.kinds[x.id] ?? ''; n[k]++;
+    x._tr.classList.toggle('unsorted', k === ''); x._tr.classList.toggle('cur', i === LD.sel);
+    x._tr.querySelectorAll('.kind button').forEach(b => b.classList.toggle('on', b.dataset.k === k));
+  });
+  const bar = $('#lSort');
+  bar.classList.toggle('hidden', !LD.rows.length);
+  bar.innerHTML = `<span>✂ ${n.cut} قص · ⭐ ${n.benefit} فائدة` + (n[''] ? ` · <b style="color:var(--pend)">${n['']} لم يُفرز</b>` : ' · فُرزت كلها ✓') + `</span><span class="grow"></span>` +
+    (n[''] ? '<button class="sm" data-all="cut">الباقي كله قص</button><button class="sm" data-all="benefit">الباقي كله فوائد</button>' : '') +
+    '<span class="hint">↑ ↓ ثم 1 قص · 2 فائدة</span>';
+}
+function sortRow(i, k) {
+  const x = LD.rows[i]; if (!x) return;
+  LD.kinds[x.id] = LD.kinds[x.id] === k ? '' : k;     // the same button again takes the choice back
+  if (LD.kinds[x.id] !== '') {                         // on to the next one still to sort
+    const nxt = LD.rows.findIndex((y, j) => j > i && (LD.kinds[y.id] ?? '') === '');
+    LD.sel = nxt >= 0 ? nxt : Math.min(i + 1, LD.rows.length - 1);
+  } else LD.sel = i;
+  paintKinds();
+  LD.rows[LD.sel]?._tr.scrollIntoView({ block: 'nearest' });
+}
+$('#lPreview').addEventListener('click', e => {
+  const tr = e.target.closest('tr[data-id]'); if (!tr) return;
+  const i = LD.rows.findIndex(x => x.id === tr.dataset.id); if (i < 0) return;
+  const b = e.target.closest('button[data-k]');
+  if (b) sortRow(i, b.dataset.k); else { LD.sel = i; paintKinds(); }
+});
+$('#lSort').addEventListener('click', e => {
+  const k = e.target.closest('button[data-all]')?.dataset.all; if (!k) return;
+  LD.rows.forEach(x => { if ((LD.kinds[x.id] ?? '') === '') LD.kinds[x.id] = k; });
+  paintKinds();
+});
+$('#listDlg').addEventListener('keydown', e => {
+  if (e.target.matches('textarea, input, select') || !LD.rows.length) return;
+  const m = { ArrowDown: () => { LD.sel = Math.min(LD.sel + 1, LD.rows.length - 1); }, ArrowUp: () => { LD.sel = Math.max(LD.sel - 1, 0); },
+    Digit1: () => sortRow(LD.sel, 'cut'), Numpad1: () => sortRow(LD.sel, 'cut'), Digit2: () => sortRow(LD.sel, 'benefit'), Numpad2: () => sortRow(LD.sel, 'benefit') }[e.code];
+  if (!m) return;
+  e.preventDefault(); e.stopPropagation(); m(); paintKinds();
+  LD.rows[LD.sel]?._tr.scrollIntoView({ block: 'nearest' });
+});
 $('#lText').addEventListener('input', previewListSoon);
 $('#lRemaining').onchange = previewList; $('#lTwo').onchange = previewList;
 $('#lSave').onclick = async () => {
   const fid = LD.fid;
   try {
     if (fid === S.fid) await flushSave();
-    const r = await api('/api/list/' + fid, { text: $('#lText').value, remaining: $('#lRemaining').checked, two_part: $('#lTwo').value, prepare: true });
+    const kinds = Object.fromEntries(LD.rows.map(x => [x.id, LD.kinds[x.id] ?? '']));
+    const r = await api('/api/list/' + fid, { text: $('#lText').value, remaining: $('#lRemaining').checked, two_part: $('#lTwo').value, kinds, prepare: true });
     closeModal($('#listDlg'));
     toast(r.queued ? 'حُفظت القائمة، وأُضيف الملف إلى قائمة العمل للتجهيز والتفريغ.' : 'حُفظت القائمة.', false, 4500);
     if (r.queued) JOBS[fid] = { kind: 'prepare', done: false, queued: true, pct: 0, msg: 'في الانتظار…' };
@@ -1170,6 +1306,7 @@ $('#btnPrepAll').onclick = async () => {
 
 /* ---------- wiring ---------- */
 $('#filters').onclick = e => { const b = e.target.closest('button'); if (!b) return; S.filter = b.dataset.f; $$('#filters button').forEach(x => x.classList.toggle('on', x === b)); renderList(); };
+
 $('#bSpeed').onclick = e => { const i = SPEEDS.indexOf(speed); setSpeed(SPEEDS[(i + (e.shiftKey ? SPEEDS.length - 1 : 1)) % SPEEDS.length]); };
 setSpeed(speed);
 $('#skipPauses').checked = localGet('skipPauses') === '1';
@@ -1183,15 +1320,19 @@ $('#tEnd').onclick = () => S.cur && zoomAround(S.cur.end);
 $('#zAll').onclick = () => { if (S.clip) { S.view = [S.clip.from, S.clip.to]; drawWave(); } };
 $('#bWiden').onclick = widen;
 $('#dApprove').onclick = () => decide('approved');
+$('#dSortCut').onclick = () => sortCur('cut');
+$('#dSortBen').onclick = () => sortCur('benefit');
+$('#iKind').onclick = e => { const b = e.target.closest('button'); if (b) sortCur(b.dataset.k); };
+$('#tabs').onclick = e => { const b = e.target.closest('button'); if (b) setTab(b.dataset.k); };
 $('#dKeep').onclick = () => decide('kept');
 $('#dUndo').onclick = undo;
-$('#dReset').onclick = () => decide(S.cur?.action === 'decide' ? 'pending' : 'proposed', false);
+$('#dReset').onclick = () => decide(S.cur?.action === 'decide' || (S.cur && kindOf(S.cur) !== 'cut') ? 'pending' : 'proposed', false);
 $('#dDelete').onclick = () => { const it = S.cur; if (!it || !confirm('حذف هذا البند المضاف؟')) return; snap(); S.items.splice(S.items.indexOf(it), 1); S.cur = null; changed(); step(0); };
 $('#iNote').onfocus = () => snap();
 $('#iNote').oninput = e => { if (S.cur && !S.cur.free) { S.cur.note = e.target.value; changed(false); } };
 $('#bNewHere').onclick = () => openAdd(S.playhead, S.playhead + 5);
 $('#btnBulk').onclick = () => {
-  const xs = S.items.filter(i => i.status === 'proposed' && i.confidence === 'high');
+  const xs = S.items.filter(i => i.status === 'proposed' && i.confidence === 'high' && kindOf(i) === 'cut');
   if (!xs.length) return toast('لا توجد مقترحات عالية الثقة لم تُحسم');
   if (!confirm(`قبول ${xs.length} مقترحًا عالي الثقة دون الاستماع إليها؟`)) return;
   snap();
@@ -1200,8 +1341,8 @@ $('#btnBulk').onclick = () => {
 $('#btnPrepare').onclick = () => startJob('prepare');
 $('#btnRender').onclick = async () => {
   if (!S.state) return toast('جهّز الملف أولًا', true);
-  const open = S.items.filter(i => i.status === 'proposed' || i.status === 'pending').length;
-  const n = S.items.filter(i => i.status === 'approved').length;
+  const open = S.items.filter(i => isOpen(i) && kindOf(i) === 'cut').length;
+  const n = S.items.filter(isCut).length;
   if (!n) return toast('لا توجد قصّات مقبولة بعد', true);
   await flushSave();
   let warns = [];
@@ -1210,7 +1351,11 @@ $('#btnRender').onclick = async () => {
   confirmRender(n, open);
 };
 function confirmRender(n, open) {
-  if (!confirm(`سيُقص ${n} بندًا.` + (open ? `\n${open} بندًا لم يُحسم وسيُترك دون قص.` : '') + '\nمتابعة التصدير؟')) return;
+  const unsorted = S.items.filter(i => kindOf(i) === '').length;
+  const bens = S.items.filter(i => kindOf(i) === 'benefit'), done = bens.filter(i => i.status === 'kept').length;
+  if (!confirm(`سيُقص ${n} بندًا.` + (open ? `\n${open} قصًّا لم يُحسم وسيُترك دون قص.` : '') +
+    (unsorted ? `\n${unsorted} بندًا لم يُفرز وسيُترك دون قص.` : '') +
+    (bens.length ? `\nالفوائد: ${done} من ${bens.length} حُددت، وتُكتب في ملف الفوائد.` : '') + '\nمتابعة التصدير؟')) return;
   startJob('render');
 }
 
@@ -1263,7 +1408,14 @@ $('#btnMarkers').onclick = async () => {
   await api('/api/markers/' + S.fid, {});
   toast('كُتبت العلامات في مجلد الإخراج'); api('/api/open', { id: S.fid, what: 'output' });
 };
-$('#iCat').onchange = e => { const it = S.cur; if (!it || it.free) return; snap(); it.category = e.target.value; it.edited = true; changed(); };
+$('#iCat').onchange = e => {
+  const it = S.cur; if (!it || it.free) return; snap();
+  const c = e.target.value;
+  if (c === BENEFIT) setKind(it, 'benefit');                       // the category «فائدة» is the benefit kind
+  else { if (kindOf(it) === 'benefit') setKind(it, 'cut'); it.category = c; }
+  it.edited = true; changed();
+  if (!visibleItems().includes(it)) setTab(kindOf(it), false);
+};
 
 /* a newer release on GitHub */
 async function checkUpdate() {
@@ -1308,6 +1460,7 @@ window.addEventListener('keydown', e => {
   const map = {
     Space: togglePlay, KeyP: playSeam, KeyC: playCut, KeyS: () => setEdgeAtPlayhead('start'), KeyE: () => setEdgeAtPlayhead('end'),
     KeyF: snapEdges, Enter: () => decide('approved'), NumpadEnter: () => decide('approved'), KeyK: () => decide('kept'),
+    Digit1: () => sortCur('cut'), Numpad1: () => sortCur('cut'), Digit2: () => sortCur('benefit'), Numpad2: () => sortCur('benefit'),
     BracketLeft: () => stepSpeed(-1), BracketRight: () => stepSpeed(1),
     ArrowDown: () => step(1), ArrowUp: () => step(-1), KeyN: () => openAdd(S.playhead, S.playhead + 5),
     ArrowLeft: () => { S.playhead -= e.shiftKey ? 5 : 1; if (audio.playing) playFrom(S.playhead); else drawWave(); },

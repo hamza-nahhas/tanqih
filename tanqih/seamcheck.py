@@ -10,6 +10,7 @@ import difflib
 import re
 
 from .config import FRAME
+from .items import is_cut
 
 _DIAC = re.compile(r"[ؐ-ًؚ-ٰٟۖ-ۭـ]")
 _PUNCT = re.compile(r"[^\w\s]", re.U)
@@ -39,7 +40,7 @@ def _loud_at(db, analysis, t, w=0.06):
 def check(st, analysis, tr, db, ids=None):
     words = tr.get("words", [])
     D = analysis["duration"]
-    cuts = sorted((i for i in st["items"] if i["status"] == "approved" and (ids is None or i["id"] in ids)),
+    cuts = sorted((i for i in st["items"] if is_cut(i) and (ids is None or i["id"] in ids)),
                   key=lambda i: i["start"])
     out = []
 

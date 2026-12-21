@@ -55,6 +55,7 @@
       <ol class="steps">
         <li><b>أضف مجلدًا</b> فيه التسجيلات.</li>
         <li><b>الصق قائمة الأوقات</b> لكل ملف، أو ضعها في ملف نصي بنفس اسم التسجيل (<span class="ltr">درس 05.txt</span> بجوار <span class="ltr">درس 05.mp3</span>).</li>
+        <li><b>افرز</b> أسطر القائمة: ✂ قص أو ⭐ فائدة. الفائدة لا تُقص، بل تُحدَّد للفهرسة وملف الفوائد.</li>
         <li><b>جهّز</b>: يحلّل البرنامج الصوت ويفرّغ ما حول كل وقت. يعمل على جهازك ولا يرفع شيئًا.</li>
         <li><b>اختياري:</b> انسخ نص «المساعد الذكي» إلى أي مساعد (ChatGPT أو Claude أو Gemini…) ليحدّد الحدود بدقة، والصق رده.</li>
         <li><b>راجع</b> كل بند: استمع للوصلة، عدّل الحدّين، واقبل أو ارفض.</li>
@@ -76,12 +77,8 @@
   <aside id="side">
     <div id="stats" class="stats"></div>
     <button id="btnAdd" class="wide" title="أضف قصًّا لم يرد في القائمة (N)">+ قص جديد</button>
-    <div class="filters" id="filters">
-      <button data-f="all" class="on">الكل</button>
-      <button data-f="open">لم يُحسم</button>
-      <button data-f="approved">يُقص</button>
-      <button data-f="kept">لا يُقص</button>
-    </div>
+    <div class="tabs" id="tabs" title="القصّات أولًا، ثم الفوائد. والفرز: 1 قص، 2 فائدة"></div>
+    <div class="filters" id="filters"></div>
     <ol id="list"></ol>
   </aside>
 
@@ -93,7 +90,7 @@
           <h2 id="iLabel"></h2>
           <span id="iStatus" class="status"></span>
         </div>
-        <div class="meta"><span id="iNum"></span> · <select id="iCat" class="catSel" title="التصنيف. اختر «فائدة» ليُحفظ هذا المقطع في ملف الفوائد عند التصدير."></select> · <span id="iConf" class="conf"></span><span id="iMeta"></span></div>
+        <div class="meta"><span id="iNum"></span> · <span id="iKind" class="kindSw" title="قص أم فائدة؟ (1 / 2)"><button data-k="cut">✂ قص</button><button data-k="benefit">⭐ فائدة</button></span> · <select id="iCat" class="catSel" title="التصنيف. اختر «فائدة» ليُحفظ هذا المقطع في ملف الفوائد عند التصدير."></select> · <span id="iConf" class="conf"></span><span id="iMeta"></span></div>
         <div id="iReason" class="reason"></div>
       </div>
 
@@ -139,6 +136,8 @@
       <div class="decide">
         <button id="dApprove" class="ok" title="Enter">✓ يُقص</button>
         <button id="dKeep" class="keep" title="K">✗ لا يُقص</button>
+        <button id="dSortCut" class="ok hidden" title="1">✂ قص</button>
+        <button id="dSortBen" class="ben hidden" title="2">⭐ فائدة</button>
         <input id="iNote" placeholder="ملاحظة…">
         <button id="dUndo" class="icon" title="تراجع (Ctrl+Z)">↶</button>
         <button id="dReset" class="icon" title="أعده مقترحًا">↺</button>
@@ -175,7 +174,8 @@
     <tr><td><kbd>مسافة</kbd></td><td>تشغيل / إيقاف من المؤشر</td></tr>
     <tr><td><kbd>P</kbd></td><td>استمع للوصلة (٤ ثوانٍ قبل القص ثم ٤ بعده)</td></tr>
     <tr><td><kbd>C</kbd></td><td>استمع للمحذوف</td></tr>
-    <tr><td><kbd>Enter</kbd> / <kbd>K</kbd></td><td>يُقص / لا يُقص، والانتقال للتالي</td></tr>
+    <tr><td><kbd>Enter</kbd> / <kbd>K</kbd></td><td>يُقص / لا يُقص، والانتقال للتالي (وفي الفوائد: Enter = حُددت)</td></tr>
+    <tr><td><kbd>1</kbd> / <kbd>2</kbd></td><td>فرز البند: قص / فائدة</td></tr>
     <tr><td><kbd>↓</kbd> / <kbd>↑</kbd></td><td>البند التالي / السابق</td></tr>
     <tr><td><kbd>S</kbd> / <kbd>E</kbd></td><td>البداية / النهاية عند المؤشر</td></tr>
     <tr><td><kbd>F</kbd></td><td>ألصق الحدّين بأقرب سكتة</td></tr>
@@ -246,6 +246,7 @@
     </div>
     <div class="col">
       <div id="lSummary" class="hint"></div>
+      <div id="lSort" class="sortBar hidden"></div>
       <div class="tableWrap"><table id="lPreview" class="preview"></table></div>
     </div>
   </div>

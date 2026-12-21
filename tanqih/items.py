@@ -6,9 +6,15 @@ item:
   id, n, label, category, action (cut | find | decide), raw {start,end,time_ref},
   approx [s,e], point, start, end, status (proposed | pending | approved | kept),
   confidence (high | medium | low | none), reason, source (list | manual | ai),
-  proposed_by (auto | ai | ...), edited, note, window [a,b]
+  proposed_by (auto | ai | ...), edited, note, window [a,b],
+  kind (cut | benefit | "" = not sorted yet; missing in older states, see kind_of)
+list: also "kinds" {item id: kind}, the sorting chosen in the list dialog.
+
+A benefit is never cut: its edges are set for the benefits file and the index, and «done» is
+status kept. An item nobody has sorted yet waits (pending) and is never cut.
 """
 import hashlib
+import re
 
 import numpy as np
 
@@ -61,10 +67,89 @@ def snap_range(s, e, pauses, duration, reach=2.0):
     return ps, pe
 
 
+# ---------- cut or benefit ----------
+
+BENEFIT = "فائدة"
+CUT_HEADS = {"مزح", "مزاح", "ضحك", "كلام جانبي", "عطسة سعال", "عطسة", "عطاس", "سعال", "عطاس سعال",
+             "بث أجهزة", "بث", "أجهزة", "أذان", "اذان", "سكتة", "تكرار", "غير مسموع", "تقليب صفحات"}
+
+
+def _norm(s):
+    return " ".join(re.sub(r"[^\w\s]", " ", s or "").split())
+
+
+def default_kind(row):
+    """What a list line is before anyone sorts it. Only a line that is nothing but a kind's name is
+    sorted here (the bot's buttons, «مزح», «فائدة: ...»); anything written freely waits for the user."""
+    head = re.split(r"\s+[—–-]\s+|\s*\(", row.get("label") or "", maxsplit=1)[0]
+    n = _norm(head)
+    if n.startswith("فائد") or n.startswith("فوائد"):
+        return "benefit"
+    return "cut" if n in CUT_HEADS else ""
+
+
+def kind_of(it):
+    """cut, benefit, or "" (not sorted). States written before sorting existed have no kind: a فائدة is
+    a benefit and the rest are cuts."""
+    k = it.get("kind")
+    if k is not None:
+        return k
+    return "benefit" if it.get("category") == BENEFIT else "cut"
+
+
+def set_kind(it, kind):
+    """Sort an item. Changing what it is starts its decision again."""
+    if kind == kind_of(it):
+        it["kind"] = kind      # an older state's item keeps its decision when its kind is only written down
+        return it
+    it["kind"] = kind
+    if kind != "cut" and it.get("action") != "decide":   # edges only: the assistant leaves the decision too
+        it["act_was"], it["action"] = it.get("action"), "decide"
+    elif kind == "cut" and "act_was" in it:
+        it["action"] = it.pop("act_was") or "cut"
+    if kind == "benefit":
+        if it.get("category") != BENEFIT:
+            it["cat_was"] = it.get("category")
+        it["category"] = BENEFIT
+        it["status"] = "pending"
+        return it
+    if it.get("category") == BENEFIT:
+        it["category"] = it.pop("cat_was", None) or "أخرى"
+    if kind == "":
+        it["status"] = "pending"
+    else:
+        ready = it.get("proposed_by") in ("auto", "ai", "agent") or (not it.get("point") and it.get("action") != "decide")
+        it["status"] = "proposed" if ready else "pending"
+    return it
+
+
+def is_cut(it):
+    """Taken out of the recording: approved, and a cut (an approved فائدة of an older state too)."""
+    return it.get("status") == "approved" and (kind_of(it) == "cut" or "kind" not in it)
+
+
+def is_benefit_done(it):
+    """In the benefits file: a benefit whose edges were set (any فائدة of an older state)."""
+    return kind_of(it) == "benefit" and (it.get("status") == "kept" or "kind" not in it)
+
+
 # ---------- list -> items ----------
 
 def _sig(r):
     return f"{r['start_txt']}|{r['end_txt']}|{r['time_ref']}|{r['label']}"
+
+
+def row_ids(rows):
+    """The item id of each row (None for a row with a problem): the same line keeps the same id."""
+    seen, out = {}, []
+    for r in rows:
+        if r.get("problem"):
+            out.append(None)
+            continue
+        base = "L" + hashlib.sha1(_sig(r).encode("utf-8")).hexdigest()[:6]
+        seen[base] = seen.get(base, 0) + 1
+        out.append(base if seen[base] == 1 else f"{base}-{seen[base]}")
+    return out
 
 
 def merge_list(st, analysis):
@@ -75,20 +160,21 @@ def merge_list(st, analysis):
     L = st["list"]
     rows, _ = cutlist.parse_text(L.get("text", ""), L.get("remaining", False), L.get("two_part", "ms"))
     cutlist.check(rows, duration)
+    kinds = L.get("kinds") or {}
     old = {it["id"]: it for it in st["items"] if it.get("source") == "list"}
     keep = [it for it in st["items"] if it.get("source") != "list"]
-    seen = {}
     new_items = []
-    for r in rows:
-        if r["problem"]:
+    for r, iid in zip(rows, row_ids(rows)):
+        if iid is None:
             continue
-        base = "L" + hashlib.sha1(_sig(r).encode("utf-8")).hexdigest()[:6]
-        seen[base] = seen.get(base, 0) + 1
-        iid = base if seen[base] == 1 else f"{base}-{seen[base]}"
         if iid in old:
             it = old.pop(iid)
             it["n"] = r["n"]
             it.pop("orphan", None)
+            if iid in kinds:
+                set_kind(it, kinds[iid])
+            elif "kind" not in it and it["status"] not in ("approved", "kept"):
+                set_kind(it, default_kind(r))     # prepared before sorting existed, still undecided
             new_items.append(it)
             continue
         s, e, point = cutlist.resolve(r, duration)
@@ -109,6 +195,7 @@ def merge_list(st, analysis):
             "source": "list", "proposed_by": "list", "note": "",
             "window": [round(max(0, s - pad), 2), round(min(duration, e + pad), 2)],
         })
+        set_kind(new_items[-1], kinds.get(iid, default_kind(r)))
     for it in old.values():  # removed from the list
         if it.get("edited") or it["status"] in ("approved", "kept"):
             it["orphan"] = True
@@ -201,7 +288,8 @@ def auto_propose(st, analysis, db, words=None):
     when the transcript shows one; silences -> the longest pause."""
     D, pauses, sp = analysis["duration"], analysis["pauses"], analysis["speech_db"]
     for it in st["items"]:
-        if it.get("edited") or it.get("proposed_by") not in ("list", "auto") or it["status"] in ("approved", "kept"):
+        if (it.get("edited") or it.get("proposed_by") not in ("list", "auto") or it["status"] in ("approved", "kept")
+                or kind_of(it) != "cut"):
             continue
         a0, a1 = it["approx"]
         cat = it.get("category", "")
@@ -344,7 +432,7 @@ def suggest(st, analysis, db, words=None, events=None):
             continue
         n.setdefault("window", [max(0, n["start"] - 20), min(D, n["end"] + 20)])
         n.update(n="", action="cut", raw={}, approx=[n["start"], n["end"]], point=False, source="auto",
-                 proposed_by="auto", note="")
+                 proposed_by="auto", note="", kind="cut")
         keep.append(n)
     st["items"] = sorted(keep, key=lambda i: i["start"])
     return st
