@@ -44,8 +44,7 @@ def render(media, st, progress):
     sr, ch, _, src_br = probe(src, with_bitrate=True)
     ch = min(ch, 2)
     cuts = merged_cuts(st["items"], duration)
-    if not cuts:
-        raise SystemExit("لا توجد قصّات مقبولة")
+
 
     fmt_name = cfg["output_format"]
     if fmt_name not in FORMATS:
@@ -61,6 +60,14 @@ def render(media, st, progress):
         want = int(str(br).rstrip("kK")) if str(br).rstrip("kK").isdigit() else 160
         br = f"{min(want, max(32, -(-src_br // 16000) * 16))}k"
     enc_args = [a.replace("{br}", br) for a in enc_args]
+
+    if not cuts:
+        if cfg.get("export_benefits", True):
+            progress(10, "كتابة ملف الفوائد")
+            benefits = write_benefits(src, st, ext, enc_args, sr_out)
+            if benefits:
+                return {"file": benefits, "benefits": benefits, "removed": 0, "cuts": 0}
+        raise SystemExit("لا توجد قصّات مقبولة أو فوائد محدّدة للتصدير")
 
     total = int(round(duration * sr)) + sr
     keep, prev = [], 0

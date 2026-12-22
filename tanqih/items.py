@@ -149,6 +149,15 @@ def set_kind(it, kind):
     return it
 
 
+def review_version(items):
+    """Identify the exact review behind a check or an exported file, across processes."""
+    import hashlib
+    import json
+    rows = [(i.get("id"), kind_of(i), i.get("status"), float(i["start"]), float(i["end"]),
+             i.get("label"), i.get("category"), i.get("note"), "kind" in i) for i in items]
+    return hashlib.sha256(json.dumps(rows, ensure_ascii=False).encode()).hexdigest()
+
+
 def is_cut(it):
     """Taken out of the recording: approved, and a cut (an approved فائدة of an older state too)."""
     return it.get("status") == "approved" and (kind_of(it) == "cut" or "kind" not in it)

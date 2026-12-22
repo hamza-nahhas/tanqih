@@ -15,15 +15,17 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
 from . import __version__, assist, autoassist, cutlist, seamcheck
-from .config import (MODELS, REPO, SR, UI, add_folder, file_id, id_path, is_allowed, library, load_json,
-                     media_files, output_dir, remove_folder, save_settings, settings, work_dir)
-from .items import auto_propose, default_kind, kind_of, load_state, merge_list, row_ids, save_state, state_guard, suggest
+from .config import (MODELS, REPO, SR, UI, add_folder, config_dir, file_id, id_path, is_allowed, library, load_json,
+                     media_files, output_dir, remove_folder, save_json, save_settings, settings, work_dir)
+from .items import auto_propose, default_kind, kind_of, load_state, merge_list, review_version, row_ids, save_state, state_guard, suggest
 from .media import ensure_wav, frame_db, read_wav
 from .transcribe import load_transcript
 
 PY = sys.executable
 _NO_WINDOW = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
 state_lock = threading.Lock()
+wav_lock = threading.Lock()
+PACKAGE = "package"        # the job key of a review package: it belongs to no single recording
 
 
 # ---------- jobs: a heavy lane (prepare / transcribe), a light one (render), and one that mostly waits (assist) ----------
@@ -37,15 +39,15 @@ class Jobs:
         for lane in self.queues:
             threading.Thread(target=self._loop, args=(lane,), daemon=True).start()
 
-    def add(self, fid, kind, args):
-        lane = {"render": "light", "assist": "assist"}.get(kind, "heavy")
+    def add(self, fid, kind, args, name=None):
+        lane = {"render": "light", "export": "light", "import": "light", "assist": "assist"}.get(kind, "heavy")
         with self.lock:
             j = self.jobs.get(fid)
             if j and not j["done"]:
                 return False
             self.jobs[fid] = {"kind": kind, "pct": 0, "msg": "في الانتظار…", "log": [], "done": False,
                               "error": None, "queued": True, "started": time.time(), "result": None,
-                              "args": args, "proc": None, "name": id_path(fid).name}
+                              "args": args, "proc": None, "name": name or id_path(fid).name}
             self.queues[lane].append(fid)
             self.cv.notify_all()
         return True
@@ -130,8 +132,18 @@ JOBS = Jobs()
 
 # ---------- helpers ----------
 
+def code_stamp():
+    """The program's files as they are on disk now."""
+    return {p.name: (p.stat().st_mtime_ns, p.stat().st_size) for p in Path(__file__).parent.glob("*.py")}
+
+
+STARTED_WITH = code_stamp()     # the page is read from disk each time, but this process keeps its old code
+
 def media_of(fid):
-    p = id_path(fid)
+    try:
+        p = id_path(fid)
+    except ValueError:
+        raise ValueError("طلب غير معروف. أغلق البرنامج وشغّله من جديد.") from None
     if not is_allowed(p) or not p.exists():
         raise PermissionError("الملف غير موجود أو ليس في مجلد مضاف")
     return p
@@ -163,6 +175,7 @@ def file_summary(p):
         "benefits": sum(1 for i in items if kind_of(i) == "benefit"),
         "benefits_done": sum(1 for i in items if kind_of(i) == "benefit" and i["status"] == "kept"),
         "unsorted": sum(1 for i in items if kind_of(i) == ""),
+        "outdated": bool(renders and renders[-1].get("review") and renders[-1]["review"] != review_version(items)),
         "rendered": renders[-1]["file"] if renders else None,
     }
 
@@ -206,7 +219,9 @@ def merge_save(disk, body):
     for it in body.get("items", []):
         seen.add(it["id"])
         d = dk.get(it["id"])
-        if (d and not it.get("edited") and it.get("status") not in ("approved", "kept")
+        if d and d.get("merged_at") != it.get("merged_at"):
+            out.append(d)      # a review package changed it after the page loaded
+        elif (d and not it.get("edited") and it.get("status") not in ("approved", "kept")
                 and (d.get("proposed_by"), d.get("proposed_at")) != (it.get("proposed_by"), it.get("proposed_at")) and kind_of(d) == kind_of(it)):
             out.append(d)      # a job refined it after the page loaded
         else:
@@ -275,16 +290,26 @@ r = tk.Tk(); r.withdraw()
 try: r.attributes('-topmost', True)
 except Exception: pass
 r.update()
-p = filedialog.askdirectory(title='Choose the folder with the recordings')
+p = PICK
 sys.stdout.write(p or '')
 """
 
 
 def pick_folder():
-    r = subprocess.run([PY, "-c", PICK_SCRIPT], capture_output=True, text=True, encoding="utf-8",
+    return pick("filedialog.askdirectory(title='Choose the folder with the recordings')")
+
+
+def pick_package():
+    return pick("filedialog.askopenfilename(title='Choose the review package', "
+                "filetypes=[('Review package', '*.zip'), ('All files', '*.*')])")
+
+
+def pick(call):
+    r = subprocess.run([PY, "-c", PICK_SCRIPT.replace("PICK", call)], capture_output=True, text=True, encoding="utf-8",
+                       env={**os.environ, "PYTHONUTF8": "1"},      # Arabic paths, whatever started the program
                        timeout=900)
     if r.returncode != 0:
-        raise RuntimeError("تعذّر فتح نافذة اختيار المجلد؛ الصق مسار المجلد بدلًا من ذلك.")
+        raise RuntimeError("تعذّر فتح نافذة الاختيار؛ الصق المسار بدلًا من ذلك.")
     return r.stdout.strip()
 
 
@@ -310,6 +335,17 @@ class H(BaseHTTPRequestHandler):
         n = int(self.headers.get("Content-Length") or 0)
         return json.loads(self.rfile.read(n).decode("utf-8")) if n else {}
 
+    def package(self, do, job):
+        """Start the export or import of a review package. One at a time, so one job file is enough
+        (a long selection of files would not fit on a command line)."""
+        if not JOBS.public(PACKAGE).get("done", True):
+            return self.send(409, {"error": "حزمة أخرى قيد العمل الآن. انتظر حتى تنتهي."})
+        spec = config_dir() / "package-job.json"
+        save_json(spec, {"do": do, **job})
+        name = Path(job["path"]).name if do == "import" else "حزمة المراجعة"
+        ok = JOBS.add(PACKAGE, do, ["package", str(spec)], name)
+        return self.send(200 if ok else 409, {"ok": ok})
+
     def parts(self):
         u = urlparse(self.path)
         return [unquote(x) for x in u.path.strip("/").split("/") if x], {k: v[0] for k, v in parse_qs(u.query).items()}
@@ -330,7 +366,8 @@ class H(BaseHTTPRequestHandler):
                 return self.send(200, lib_view())
             if parts == ["api", "settings"]:
                 return self.send(200, {"settings": settings(), "models": MODELS,
-                                       "categories": cutlist.CATEGORY_NAMES, "version": __version__})
+                                       "categories": cutlist.CATEGORY_NAMES, "version": __version__,
+                                       "stale": code_stamp() != STARTED_WITH})
             if parts == ["api", "jobs"]:
                 return self.send(200, JOBS.public())
             if parts == ["api", "update"]:
@@ -363,7 +400,9 @@ class H(BaseHTTPRequestHandler):
             if parts[:2] == ["api", "clip"] and len(parts) == 3:
                 m = media_of(parts[2])
                 t0, t1 = float(q["from"]), float(q["to"])
-                return self.send(200, wav_bytes(read_wav(ensure_wav(m), t0, t1)), "audio/wav")
+                with wav_lock:           # two clips asked for at once must not both extract the audio
+                    wav = ensure_wav(m)
+                return self.send(200, wav_bytes(read_wav(wav, t0, t1)), "audio/wav")
             return self.send(404, {"error": "not found"})
         except PermissionError as e:
             return self.send(403, {"error": str(e)})
@@ -404,6 +443,23 @@ class H(BaseHTTPRequestHandler):
                     m = media_of(fid)
                     n += JOBS.add(fid, "prepare", ["prepare", str(m)])
                 return self.send(200, {"ok": True, "queued": n})
+            if parts == ["api", "package", "export"]:
+                files = [str(media_of(fid)) for fid in b.get("ids", [])]
+                return self.package("export", {"files": files, "audio": bool(b.get("audio")),
+                                               "name": str(b.get("name") or "").strip()})
+            if parts == ["api", "package", "import"]:
+                path = str(b.get("path") or "").strip().strip('"') or pick_package()
+                if not path:
+                    return self.send(200, {"ok": False})
+                if not Path(path).is_file():
+                    raise ValueError("الملف غير موجود: " + path)
+                dest = str(b.get("dest") or "").strip().strip('"')
+                if dest and not Path(dest).is_absolute():
+                    raise ValueError("اكتب مسار المجلد كاملًا: " + dest)
+                return self.package("import", {"path": path, "prefer": bool(b.get("prefer")),
+                                               "dest": dest})
+            if parts == ["api", "cancel", PACKAGE]:
+                return self.send(200, {"ok": JOBS.cancel(PACKAGE)})
             if len(parts) != 3 or parts[0] != "api":
                 return self.send(404, {"error": "not found"})
             act, fid = parts[1], parts[2]
@@ -420,7 +476,9 @@ class H(BaseHTTPRequestHandler):
                             old.unlink()
                     st = merge_save(disk, b)
                     save_state(m, st)
-                return self.send(200, {"ok": True})
+                    sent = {i["id"]: i for i in b["items"]}
+                    replaced = [i for i in st["items"] if sent.get(i["id"]) != i]
+                return self.send(200, {"ok": True, "replaced": replaced})
             if act == "list":
                 with state_lock, state_guard(m):
                     st = load_state(m)
@@ -451,7 +509,7 @@ class H(BaseHTTPRequestHandler):
                 ok = JOBS.add(fid, "transcribe", ["transcribe", str(m), str(b["from"]), str(b["to"])])
                 return self.send(200 if ok else 409, {"ok": ok})
             if act == "render":
-                ok = JOBS.add(fid, "render", ["render", str(m)])
+                ok = JOBS.add(fid, "render", ["render", str(m), b.get("review", "")])
                 return self.send(200 if ok else 409, {"ok": ok})
             if act == "cancel":
                 return self.send(200, {"ok": JOBS.cancel(fid)})
@@ -460,7 +518,8 @@ class H(BaseHTTPRequestHandler):
                 if not an:
                     return self.send(400, {"error": "جهّز الملف أولًا"})
                 st = load_state(m)
-                return self.send(200, {"warnings": seamcheck.check(st, an, load_transcript(m), frame_db(m))})
+                return self.send(200, {"warnings": seamcheck.check(st, an, load_transcript(m), frame_db(m)),
+                                       "review": review_version(st["items"]), "output": str(output_dir(m))})
             if act == "markers":
                 from .render import write_markers
                 st = load_state(m)

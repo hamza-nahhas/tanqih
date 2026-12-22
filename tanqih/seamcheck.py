@@ -10,7 +10,7 @@ import difflib
 import re
 
 from .config import FRAME
-from .items import is_cut
+from .items import is_cut, kind_of
 
 _DIAC = re.compile(r"[ؐ-ًؚ-ٰٟۖ-ۭـ]")
 _PUNCT = re.compile(r"[^\w\s]", re.U)
@@ -46,10 +46,16 @@ def check(st, analysis, tr, db, ids=None):
 
     def warn(it, kind, msg, fix=None):
         out.append({"id": it["id"], "label": it.get("label", ""), "start": it["start"], "kind": kind,
-                    "level": "warn" if kind in ("repeat", "in_word") else "info", "msg": msg, "fix": fix})
+                    "level": "warn" if kind in ("repeat", "in_word", "overlap") else "info", "msg": msg, "fix": fix})
 
+    retained = [i for i in st["items"] if not is_cut(i) and
+                (kind_of(i) == "benefit" or i.get("status") == "kept")]
     for k, it in enumerate(cuts):
         s, e = it["start"], it["end"]
+        for other in retained:
+            if other["start"] < e and other["end"] > s:
+                name = other.get("label") or ("فائدة" if kind_of(other) == "benefit" else "مقطع محفوظ")
+                warn(it, "overlap", f"يتداخل القص مع «{name}». سيُحذف الجزء المتداخل من التسجيل المنقّح.")
         edges_ok = True
         for edge, t in (("start", s), ("end", e)):
             if (edge == "start" and t < 0.5) or (edge == "end" and t > D - 0.5):
