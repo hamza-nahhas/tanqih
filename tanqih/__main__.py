@@ -9,6 +9,8 @@
     python -m tanqih apply  <file> <proposals.json> [--force]   apply proposals (same JSON as the chat reply)
     python -m tanqih check  <file>           check the approved cuts: words inside an edge, repeated speech, ...
     python -m tanqih render <file>           write the trimmed file from the approved cuts
+    python -m tanqih share  <file>... [--no-audio]   write a review package for other reviewers
+    python -m tanqih import <package.zip> [<folder>] [--prefer-package]   import one, or merge the decisions it brings back
 
 Times are seconds or h:mm:ss(.s). See AGENTS.md for working with a coding agent."""
 import sys
@@ -23,6 +25,27 @@ def _utf8():
             pass
 
 
+def package(cmd, paths, flags):
+    from .share import PackageError, export, import_package
+    paths = [Path(p).resolve() for p in paths]
+    if not paths:
+        raise SystemExit(__doc__)
+    try:
+        if cmd == "share":
+            print(export(paths, audio="--no-audio" not in flags))
+            return
+        res = import_package(paths[0], paths[1] if len(paths) > 1 else "", "--prefer-package" in flags)
+    except (PackageError, OSError) as e:
+        raise SystemExit(str(e)) from None
+    for r in res["files"]:
+        if r.get("missing"):
+            print(f"! {r['name']}: التسجيل نفسه غير موجود على هذا الجهاز")
+            continue
+        print(f"{r['file']}: جديد {r['new']}، حُدّث {r['taken']}، حُذف {r['removed']}، تعارض {len(r['conflicts'])}")
+        for c in r["conflicts"]:
+            print(f"  ! [{c['id']}] {c['label']}: هنا {c['mine']} / في الحزمة {c['theirs']}")
+
+
 def main():
     _utf8()
     a = sys.argv[1:]
@@ -32,6 +55,8 @@ def main():
     if a[0] in ("-h", "--help", "help"):
         print(__doc__)
         return
+    if a[0] in ("share", "import"):
+        return package(a[0], [x for x in a[1:] if not x.startswith("--")], a)
     cmd, media = a[0], Path(a[1]).resolve()
     from .config import load_json, work_dir
     from .util import fmt, parse_time

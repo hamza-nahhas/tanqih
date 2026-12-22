@@ -19,11 +19,14 @@ python -m tanqih apply  <file> proposals.json [--force]
 python -m tanqih check  <file>                 # approved cuts: edge inside a word, speech repeated after the join, ...
 python -m tanqih.worker transcribe <file> <from> <to>   # transcribe a range that has no transcript yet
 python -m tanqih prepare <file>                # analyse + transcribe around every item (if not done)
+python -m tanqih share  <file>... [--no-audio] # a review package (ZIP) for other reviewers, or to return decisions
+python -m tanqih import <package.zip> [<folder>] [--prefer-package]   # import one / merge its decisions
 ```
 
 `<file>` is the recording itself, for example `D:\Lectures\Lesson 05.mp3`. Its working files live in
 `.tanqih/<file name>/` next to it: `state.json` (items and decisions), `transcript.json`,
-`analysis.json` (pauses, loudness). Do not edit `state.json` by hand. Use `apply`.
+`analysis.json` (pauses, loudness), and `share.json` (what was last taken from which review package;
+see `tanqih/share.py`). Do not edit `state.json` by hand. Use `apply`.
 
 ## proposals.json
 

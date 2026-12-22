@@ -201,6 +201,43 @@ class Features(unittest.TestCase):
         self.assertEqual(parts[-1][1], 400)
         self.assertTrue(all(b - a < 140 for a, b in parts))
 
+    def test_warn_when_approved_cut_removes_kept_audio(self):
+        import numpy as np
+        from tanqih import seamcheck
+        st = {"items": [
+            dict(id="cut", kind="cut", status="approved", start=3, end=8, label="مقاطعة"),
+            dict(id="keep", kind="cut", status="kept", start=2, end=4, label="مهم"),
+            dict(id="benefit", kind="benefit", status="pending", start=7, end=9, label="فائدة"),
+            dict(id="adjacent", kind="cut", status="kept", start=8, end=9, label="بعده"),
+        ]}
+        warnings = seamcheck.check(st, analysis(20), {"words": [], "windows": []}, np.full(1000, -60.0))
+        overlaps = [w for w in warnings if w["kind"] == "overlap"]
+        self.assertEqual(len(overlaps), 2)
+        self.assertTrue(all(w["id"] == "cut" and w["level"] == "warn" for w in overlaps))
+
+    def test_review_version_and_legacy_exports(self):
+        from tanqih import server, worker
+        src = Path(TMP) / "status.wav"
+        tone_file(src, 5)
+        st = items.load_state(src)
+        row = dict(id="a", kind="cut", status="approved", start=1, end=2, label="قص")
+        st["items"] = [row]
+        out = Path(TMP) / "old.wav"
+        out.touch()
+        st["renders"] = [{"file": str(out)}]
+        items.save_state(src, st)
+        self.assertFalse(server.file_summary(src)["outdated"])
+        version = items.review_version([row])
+        st["renders"][0]["review"] = version
+        row["end"] = 2.0
+        items.save_state(src, st)
+        self.assertFalse(server.file_summary(src)["outdated"])
+        row["end"] = 2.4
+        items.save_state(src, st)
+        self.assertTrue(server.file_summary(src)["outdated"])
+        with self.assertRaisesRegex(SystemExit, "تغيّرت"):
+            worker.main(["render", str(src), version])
+
     def test_seam_repeat_and_in_word(self):
         import numpy as np
         from tanqih import seamcheck
@@ -264,6 +301,10 @@ class Features(unittest.TestCase):
         self.assertIn("|C:ResolveColorYellow |M:فائدة: فائدة جميلة |D:", Path(edl).read_text(encoding="utf-8"))
         with wave.open(res["benefits"]) as w:
             self.assertAlmostEqual(w.getnframes() / w.getframerate(), 2.8, delta=0.1)
+        st["items"] = [i for i in st["items"] if i["category"] == "فائدة"]
+        only = render.render(src, st, lambda *a: None)
+        self.assertEqual(only["file"], res["benefits"])
+        self.assertEqual(only["cuts"], 0)
 
 
 @unittest.skipUnless(os.environ.get("TANQIH_TEST_WHISPER"), "set TANQIH_TEST_WHISPER=1 to load a speech model")

@@ -12,15 +12,16 @@
 </head>
 <body>
 <header id="top">
-  <button id="btnHome" class="brand" title="المقاطع">✂ تنقيح</button>
+  <button id="btnHome" class="brand" title="التسجيلات">✂ تنقيح</button>
   <span id="crumb" class="crumb hidden"><span class="sep">›</span><span id="fileName"></span></span>
   <div class="spacer"></div>
   <span id="upd" class="upd hidden"><a id="updLink" target="_blank" rel="noopener"></a><button id="updX" class="icon sm" title="إخفاء">✕</button></span>
   <div id="job" class="job hidden" title=""><div class="bar"><i></i></div><span></span><button id="jobCancel" class="icon sm" title="إلغاء">✕</button></div>
-  <span id="saveState" class="save"></span>
+  <span id="saveState" class="save" role="status"></span><button id="retrySave" class="hidden sm danger">أعد الحفظ</button>
   <button id="btnTheme" class="icon" title="الوضع النهاري / الليلي">☾</button>
   <button id="btnSettings" class="icon" title="الإعدادات">⚙</button>
   <span class="fileOnly">
+    <button id="toggleSide" class="icon" title="قائمة البنود" aria-controls="side"></button>
     <button id="btnList" title="قائمة الأوقات لهذا الملف">قائمة الأوقات</button>
     <button id="btnAssist" title="اطلب من أي مساعد ذكي تحديد الحدود بدقة">المساعد الذكي</button>
     <span class="dropdown">
@@ -31,6 +32,7 @@
         <button id="btnBulk" title="قبول كل البنود ذات الثقة العالية التي لم تُحسم">قبول المقترحات عالية الثقة</button>
         <button id="btnCheck">فحص الوصلات</button>
         <button id="btnMarkers" title="ملف علامات لـ Audacity وآخر لـ DaVinci Resolve، دون تصدير الصوت">تصدير العلامات فقط</button>
+        <button id="btnShare" title="حزمة فيها التفريغ والاقتراحات والقرارات، لمراجع آخر أو لإعادة قراراتك">شارك هذا الملف للمراجعة</button>
         <button id="btnOpenOut">فتح مجلد الإخراج</button>
         <button id="btnHelp">الاختصارات</button>
       </span>
@@ -38,50 +40,42 @@
     <button id="btnRender" class="primary">تصدير</button>
   </span>
 </header>
+<div id="stale" class="stale hidden">حُدّث البرنامج وهو مفتوح. أغلق النافذة السوداء وشغّله من جديد، ثم أعد تحميل هذه الصفحة. عملك محفوظ.</div>
 
 <!-- ================= home: folders and recordings ================= -->
 <section id="home" class="hidden">
   <div class="homeWrap">
     <div class="homeHead">
-      <h1>المقاطع</h1>
+      <h1>التسجيلات</h1><button id="resume" class="hidden">متابعة المراجعة</button>
       <div class="spacer"></div>
       <button id="btnPrepAll" class="hidden" title="جهّز بالترتيب كل ملف له قائمة أوقات ولم يُجهّز">جهّز كل ما له قائمة</button>
+      <button id="btnImport" title="افتح حزمة أرسلها إليك غيرك، أو ادمج قرارات أعادها إليك مراجع">استورد حزمة مراجعة</button>
       <button id="btnAddFolder" class="primary">+ أضف مجلدًا</button>
     </div>
+    <div id="libraryTools" class="hidden"><input type="search" id="fileSearch" placeholder="بحث في التسجيلات…" aria-label="بحث في التسجيلات"><select id="fileFilter" aria-label="حالة التسجيل"><option value="">كل الحالات</option><option value="ready">للمراجعة</option><option value="todo">بانتظار التجهيز</option><option value="run">قيد العمل</option><option value="ok">جاهز للتصدير</option><option value="done">صُدّر</option></select></div>
     <div id="folders"></div>
     <div id="welcome" class="welcome hidden">
       <h2>أهلًا بك</h2>
       <p>يحذف هذا البرنامج من التسجيلات الطويلة ما ليس منها (مزاح، كلام جانبي، عطاس، سكتات…) اعتمادًا على أوقات تقريبية يكتبها المراجعون، ثم تراجع أنت كل قصّة بأذنك قبل التصدير.</p>
-      <ol class="steps">
-        <li><b>أضف مجلدًا</b> فيه التسجيلات.</li>
-        <li><b>الصق قائمة الأوقات</b> لكل ملف، أو ضعها في ملف نصي بنفس اسم التسجيل (<span class="ltr">درس 05.txt</span> بجوار <span class="ltr">درس 05.mp3</span>).</li>
-        <li><b>افرز</b> أسطر القائمة: ✂ قص أو ⭐ فائدة. الفائدة لا تُقص، بل تُحدَّد للفهرسة وملف الفوائد.</li>
-        <li><b>جهّز</b>: يحلّل البرنامج الصوت ويفرّغ ما حول كل وقت. يعمل على جهازك ولا يرفع شيئًا.</li>
-        <li><b>اختياري:</b> «المساعد الذكي» يحدّد الحدود بدقة: بضغطة زر إن كان Claude Code أو Codex (ChatGPT) أو Antigravity CLI (Gemini) على جهازك، أو بالنسخ واللصق مع أي مساعد.</li>
-        <li><b>راجع</b> كل بند: استمع للوصلة، عدّل الحدّين، واقبل أو ارفض.</li>
-        <li><b>صدّر</b>: يُكتب الملف المنقّح في مجلد «منقح» بجوار الأصل، مع سجل بالقصّات.</li>
-      </ol>
+      <p>أضف مجلد التسجيلات والصق أوقات المراجعة. يبدأ التجهيز تلقائيًا على جهازك، ويمكنك متابعة العمل على تسجيل آخر.</p>
       <button class="primary" onclick="document.getElementById('btnAddFolder').click()">+ أضف أول مجلد</button>
+      <p class="hint">أرسل إليك غيرك حزمة للمراجعة؟ اضغط «استورد حزمة مراجعة» أعلى الصفحة، ولا تحتاج تجهيزًا ولا مساعدًا.</p>
     </div>
   </div>
 </section>
 
 <!-- ================= one recording ================= -->
 <div id="fileView" class="hidden">
-<div id="overviewWrap">
-  <canvas id="overview" height="30"></canvas>
-  <div id="ovTip" class="tip hidden"></div>
-</div>
-
 <main>
   <aside id="side">
     <div id="stats" class="stats"></div>
-    <button id="btnAdd" class="wide" title="أضف قصًّا لم يرد في القائمة (N)">+ قص جديد</button>
+    <div class="queueTools"><input id="queueSearch" type="search" aria-label="بحث في البنود" placeholder="بحث في البنود…"><button id="btnAdd" class="wide" title="أضف قصًّا لم يرد في القائمة (N)">+ قص جديد</button></div>
     <div class="tabs" id="tabs" title="القصّات أولًا، ثم الفوائد. والفرز: 1 قص، 2 فائدة"></div>
     <div class="filters" id="filters"></div>
     <ol id="list"></ol>
   </aside>
 
+  <div id="grip" role="separator" aria-label="عرض القائمة" aria-orientation="vertical" tabindex="0"></div>
   <section id="editor">
     <div id="empty" class="empty"></div>
     <div id="panel" class="hidden">
@@ -89,75 +83,93 @@
         <div class="titleRow">
           <h2 id="iLabel"></h2>
           <span id="iStatus" class="status"></span>
+          <span class="spacer"></span>
+          <input id="iNote" aria-label="ملاحظة" placeholder="ملاحظة…">
+          <span class="hint how" title="نقرة: تشغيل من الكلمة&#10;Shift + نقرة: يبدأ القص قبلها&#10;Ctrl + نقرة: ينتهي القص بعدها&#10;زر الفأرة الأيمن: قائمة">ⓘ طريقة الاستعمال</span>
         </div>
-        <div class="meta"><span id="iNum"></span> · <span id="iKind" class="kindSw" title="قص أم فائدة؟ (1 / 2)"><button data-k="cut">✂ قص</button><button data-k="benefit">⭐ فائدة</button></span> · <select id="iCat" class="catSel" title="التصنيف. اختر «فائدة» ليُحفظ هذا المقطع في ملف الفوائد عند التصدير."></select> · <span id="iConf" class="conf"></span><span id="iMeta"></span></div>
-        <div id="iReason" class="reason"></div>
-      </div>
-
-      <div class="waveBox">
-        <canvas id="wave" height="170"></canvas>
-        <div class="waveTools">
-          <button id="zAll" class="icon sm" title="النافذة كاملة">⤢</button>
-          <button id="bWiden" class="icon sm" title="وسّع النافذة دقيقة من كل جهة">⇔</button>
-          <button id="bSnap" class="icon sm" title="ألصق الحدّين بأقرب سكتة (F)">⌇</button>
-        </div>
-        <div id="waveTip" class="tip hidden"></div>
-        <div id="loading" class="loading hidden">تحميل الصوت…</div>
-      </div>
-
-      <div class="transport">
-        <button id="bPlay" class="play" title="تشغيل / إيقاف (مسافة)">▶</button>
-        <button id="bSeam" title="استمع للوصلة كما ستُسمع بعد القص (P)">استمع للوصلة</button>
-        <button id="bCut" class="ghost" title="استمع للجزء المحذوف (C)">المحذوف</button>
-        <button id="bSpeed" class="ghost speedBtn" title="سرعة السماع — انقر للتغيير، أو [ و ]">1×</button>
-        <span class="dropdown">
-          <button id="bOpts" class="icon" title="خيارات السماع">♪</button>
-          <span id="optsPop" class="pop hidden">
-            <label class="chk"><input type="checkbox" id="skipCuts"> تخطَّ المحذوف أثناء التشغيل</label>
-            <label class="chk"><input type="checkbox" id="skipPauses"> اختصر السكتات الطويلة</label>
-            <span class="popHint">للسماع فقط، ولا يغيّران الملف النهائي.</span>
-          </span>
-        </span>
-        <div class="spacer"></div>
-        <div class="edge" id="edgeStart" title="−/+ : عُشر ثانية · مع Shift: ثانية · S: عند المؤشر · انقر الوقت للتقريب">
-          <span class="lbl">من</span>
-          <button data-d="-0.1" class="icon sm">−</button>
-          <span class="tc" id="tStart"></span>
-          <button data-d="0.1" class="icon sm">+</button>
-        </div>
-        <div class="edge" id="edgeEnd" title="−/+ : عُشر ثانية · مع Shift: ثانية · E: عند المؤشر · انقر الوقت للتقريب">
-          <span class="lbl">إلى</span>
-          <button data-d="-0.1" class="icon sm">−</button>
-          <span class="tc" id="tEnd"></span>
-          <button data-d="0.1" class="icon sm">+</button>
-        </div>
-      </div>
-
-      <div class="decide">
-        <button id="dApprove" class="ok" title="Enter">✓ يُقص</button>
-        <button id="dKeep" class="keep" title="K">✗ لا يُقص</button>
-        <button id="dSortCut" class="ok hidden" title="1">✂ قص</button>
-        <button id="dSortBen" class="ben hidden" title="2">⭐ فائدة</button>
-        <input id="iNote" placeholder="ملاحظة…">
-        <button id="dUndo" class="icon" title="تراجع (Ctrl+Z)">↶</button>
-        <button id="dReset" class="icon" title="أعده مقترحًا">↺</button>
-        <button id="dDelete" class="icon danger hidden" title="حذف هذا البند المضاف">🗑</button>
-      </div>
-
-      <div class="freeBar hidden" id="freeBar">
-        <span>موضع حر في التسجيل.</span>
-        <button id="bNewHere" class="primary">+ قص جديد من هنا</button>
-        <span class="hint">أو اسحب على الموجة مع Shift</span>
-      </div>
-
-      <div class="trHead">
-        <span>التفريغ</span>
-        <span class="hint" title="نقرة: تشغيل من الكلمة&#10;Shift + نقرة: يبدأ القص قبلها&#10;Ctrl + نقرة: ينتهي القص بعدها&#10;زر الفأرة الأيمن: قائمة">ⓘ طريقة الاستعمال</span>
+        <div class="meta"><span id="iNum"></span> · <span id="iKind" class="kindSw" title="قص أم فائدة؟ (1 / 2)"><button data-k="cut">قص</button><button data-k="benefit">فائدة</button></span> · <select id="iCat" class="catSel" title="التصنيف. اختر «فائدة» ليُحفظ هذا المقطع في ملف الفوائد عند التصدير."></select> · <span id="iConf" class="conf"></span><span id="iMeta"></span></div>
+        <div class="reasonRow"><div id="iReason" class="reason"></div><button id="reasonMore" class="ghost sm hidden">عرض التفاصيل</button></div>
       </div>
       <div id="transcript" class="transcript"></div>
     </div>
   </section>
 </main>
+
+<!-- decisions and playback, then the whole recording above a close view of the open item -->
+<footer id="dock">
+  <div class="deckBar itemOnly">
+    <div class="decide">
+      <button id="dApprove" class="ok" title="Enter">✓ يُقص</button>
+      <button id="dKeep" class="keep" title="K">إبقاء <kbd>K</kbd></button>
+      <button id="dSortCut" class="ok hidden" title="1">قص <kbd>1</kbd></button>
+      <button id="dSortBen" class="ben hidden" title="2">فائدة <kbd>2</kbd></button>
+      <button id="prevItem" class="icon" title="البند السابق (↑)"></button><button id="nextItem" class="icon" title="البند التالي (↓)"></button>
+    </div>
+    <div class="freeBar hidden" id="freeBar">
+      <button id="bNewHere" class="primary">+ قص جديد من هنا</button>
+      <span class="hint">أو اسحب على الموجة مع Shift</span>
+    </div>
+    <div class="transport">
+      <button id="bSeam" title="معاينة الوصلة بالسرعة الأصلية">استمع للوصلة <kbd>P</kbd></button>
+      <button id="bCut" class="ghost" title="استمع للمقطع كاملًا">المقطع <kbd>C</kbd></button>
+      <button id="bPlay" class="play" title="تشغيل / إيقاف (مسافة)">▶</button>
+      <button id="loop" class="icon" aria-pressed="false" title="تكرار الوصلة (L)"></button>
+      <button id="bSpeed" class="ghost speedBtn" title="سرعة السماع — انقر للتغيير، أو [ و ]">1×</button>
+      <span class="dropdown">
+        <button id="bOpts" class="icon" title="خيارات السماع">♪</button>
+        <span id="optsPop" class="pop hidden">
+          <label class="chk">قبل الوصلة وبعدها <select id="context"><option value="2">ثانيتان</option><option value="4" selected>٤ ثوانٍ</option><option value="8">٨ ثوانٍ</option></select></label>
+          <label class="chk"><input type="checkbox" id="autoSeam"> اسمع الوصلة عند فتح مقترح</label>
+          <label class="chk"><input type="checkbox" id="skipCuts"> تخطَّ القصّات المعتمدة أثناء التشغيل</label>
+          <label class="chk"><input type="checkbox" id="follow" checked> مرّر النص مع الصوت</label>
+          <button id="bEdges">استمع لطرفي المقطع فقط</button>
+          <label class="chk"><input type="checkbox" id="skipPauses"> اختصر السكتات الطويلة</label>
+          <span class="popHint">للسماع فقط، ولا يغيّران الملف النهائي.</span>
+        </span>
+      </span>
+    </div>
+    <div class="deckEnd">
+      <button id="dUndo" class="icon" title="تراجع (Ctrl+Z)">↶</button>
+      <button id="dReset" class="icon" title="أعده مقترحًا">↺</button>
+      <button id="dDelete" class="icon danger hidden" title="حذف هذا البند المضاف">🗑</button>
+    </div>
+  </div>
+  <div class="waveHeader itemOnly">
+    <div class="now"><bdi id="clock">0:00.00</bdi><span id="playingMode" role="status"></span></div>
+    <div class="range">
+      <div class="edge" id="edgeStart" title="−/+ : عُشر ثانية · مع Shift: ثانية · S: عند المؤشر · عدّل الوقت أو انقر العنوان للتقريب">
+        <span class="lbl">البداية</span>
+        <button data-d="-0.1" class="icon sm">−</button>
+        <input class="tc" id="tStart" aria-label="البداية" dir="ltr" autocomplete="off" spellcheck="false">
+        <button data-d="0.1" class="icon sm">+</button>
+      </div>
+      <bdi id="iDur" title="مدة المقطع"></bdi>
+      <div class="edge" id="edgeEnd" title="−/+ : عُشر ثانية · مع Shift: ثانية · E: عند المؤشر · عدّل الوقت أو انقر العنوان للتقريب">
+        <span class="lbl">النهاية</span>
+        <button data-d="-0.1" class="icon sm">−</button>
+        <input class="tc" id="tEnd" aria-label="النهاية" dir="ltr" autocomplete="off" spellcheck="false">
+        <button data-d="0.1" class="icon sm">+</button>
+      </div>
+    </div>
+    <div class="waveTools">
+      <button id="zOut" class="icon sm" title="تبعيد">−</button>
+      <button id="zIn" class="icon sm" title="تقريب">+</button>
+      <button id="zAll" class="icon sm" title="النافذة كاملة">⤢</button>
+      <button id="bWiden" class="icon sm" title="وسّع النافذة دقيقة من كل جهة">⇔</button>
+      <button id="bSnap" class="icon sm" title="ألصق الحدّين بأقرب سكتة (F)">⌇</button>
+    </div>
+  </div>
+  <div id="overviewWrap">
+    <canvas id="overview" height="30"></canvas>
+    <div id="ovTip" class="tip hidden"></div>
+  </div>
+  <div class="waveBox itemOnly">
+    <canvas id="wave" height="170"></canvas>
+    <div id="waveTip" class="tip hidden"></div>
+    <div id="loading" class="loading hidden">تحميل الصوت…</div>
+    <div id="selection" class="hidden"><bdi id="selTime"></bdi><button id="selCut">إضافة قص</button><button id="selBen">إضافة فائدة</button><button id="selEdit">تفاصيل</button><button id="selCancel" class="ghost">إلغاء</button></div>
+  </div>
+</footer>
 </div>
 
 <div id="menu" class="menu hidden">
@@ -172,9 +184,10 @@
   <h3>الاختصارات</h3>
   <table>
     <tr><td><kbd>مسافة</kbd></td><td>تشغيل / إيقاف من المؤشر</td></tr>
-    <tr><td><kbd>P</kbd></td><td>استمع للوصلة (٤ ثوانٍ قبل القص ثم ٤ بعده)</td></tr>
-    <tr><td><kbd>C</kbd></td><td>استمع للمحذوف</td></tr>
-    <tr><td><kbd>Enter</kbd> / <kbd>K</kbd></td><td>يُقص / لا يُقص، والانتقال للتالي (وفي الفوائد: Enter = حُددت)</td></tr>
+    <tr><td><kbd>P</kbd></td><td>استمع للوصلة (اختر المدة من خيارات السماع)</td></tr>
+    <tr><td><kbd>C</kbd></td><td>استمع للمقطع كاملًا</td></tr>
+    <tr><td><kbd>L</kbd></td><td>تكرار الوصلة</td></tr>
+    <tr><td><kbd>Enter</kbd> / <kbd>K</kbd></td><td>اعتماد القص / إبقاء، والانتقال للتالي (وفي الفوائد: Enter لتحديد الفائدة)</td></tr>
     <tr><td><kbd>1</kbd> / <kbd>2</kbd></td><td>فرز البند: قص / فائدة</td></tr>
     <tr><td><kbd>↓</kbd> / <kbd>↑</kbd></td><td>البند التالي / السابق</td></tr>
     <tr><td><kbd>S</kbd> / <kbd>E</kbd></td><td>البداية / النهاية عند المؤشر</td></tr>
@@ -183,7 +196,7 @@
     <tr><td><kbd>[</kbd> / <kbd>]</kbd></td><td>إبطاء / تسريع السماع</td></tr>
     <tr><td><kbd>N</kbd></td><td>قص جديد</td></tr>
     <tr><td><kbd>Ctrl+Z</kbd></td><td>تراجع</td></tr>
-    <tr><td>سحب الحافة الحمراء</td><td>تعديل البداية أو النهاية</td></tr>
+    <tr><td>سحب حافة المقطع</td><td>تعديل البداية أو النهاية</td></tr>
     <tr><td><b>Shift</b> + سحب</td><td>تحديد مقطع جديد على الموجة</td></tr>
     <tr><td>عجلة الفأرة</td><td>تكبير الموجة · مع Shift: تحريك</td></tr>
   </table>
@@ -202,7 +215,7 @@
   <div class="row">
     <button id="aOk" class="primary">إضافة</button>
     <button id="aCancel" class="ghost">إلغاء</button>
-    <label class="chk"><input type="checkbox" id="aApprove" checked> علّمه «يُقص»</label>
+    <label class="chk"><input type="checkbox" id="aApprove"> علّمه «يُقص»</label>
   </div>
   <div id="aErr" class="err"></div>
 </div></div>
@@ -215,6 +228,39 @@
   <div class="row"><input id="fPath" dir="ltr" class="grow" placeholder="D:\Lectures\Series  أو  /Users/me/Lectures"><button id="fAdd">إضافة</button></div>
   <div id="fErr" class="err"></div>
   <div class="row end"><button class="ghost" data-close>إغلاق</button></div>
+</div></div>
+
+<div id="shareDlg" class="modal hidden"><div class="card mid">
+  <h3>مشاركة للمراجعة</h3>
+  <p class="hint">حزمة واحدة فيها التفريغ والاقتراحات والقرارات، فلا يحتاج من يستوردها إلى تفريغ ولا إلى مساعد ذكي.</p>
+  <div class="choice" role="radiogroup" aria-label="محتوى الحزمة">
+    <label><input type="radio" name="shAudio" value="1"><span><b>مع الصوت</b><small>لمن ليس عنده التسجيلات. حجمها قريب من حجم التسجيلات.</small></span></label>
+    <label><input type="radio" name="shAudio" value="0"><span><b>دون الصوت</b><small>لمن عنده التسجيلات نفسها، أو لإعادة قراراتك إلى من أرسل إليك. حجمها صغير.</small></span></label>
+  </div>
+  <div class="shHead"><label class="chk"><input type="checkbox" id="shAll"> الكل</label><span class="spacer"></span><span id="shSum" class="hint"></span></div>
+  <div id="shFiles" class="shFiles"></div>
+  <div class="row"><label class="chk grow">اسم الحزمة <input id="shName" class="grow" placeholder="اختياري، مثل اسم المراجع"></label></div>
+  <div class="row"><button id="shGo" class="primary">أنشئ الحزمة</button><button class="ghost" data-close>إلغاء</button></div>
+</div></div>
+
+<div id="importDlg" class="modal hidden"><div class="card mid">
+  <h3>استيراد حزمة مراجعة</h3>
+  <p class="hint">التسجيلات الموجودة عندك تُستعمل في مكانها إن كانت هي نفسها، وغيرها يُستخرج من الحزمة. وإن كان لك عمل سابق على الملف دُمجت القرارات فيه.</p>
+  <div class="row"><button id="imPick" class="primary">اختر الحزمة…</button></div>
+  <p class="hint" style="margin-top:14px">أو الصق مسارها:</p>
+  <div class="row"><input id="imPath" dir="ltr" class="grow" placeholder="D:\Downloads\package.zip"><button id="imGo">استورد</button></div>
+  <details class="hint imOpts"><summary>خيارات</summary>
+    <label class="chk"><input type="checkbox" id="imPrefer"> إذا اختلف قراري وقرار الحزمة في بند فخذ قرار الحزمة</label>
+    <div class="row">استخرج التسجيلات في <input id="imDest" dir="ltr" class="grow" placeholder="فارغ = مجلد باسم الحزمة بجوارها"></div>
+  </details>
+  <div id="imErr" class="err"></div>
+  <div class="row end"><button class="ghost" data-close>إغلاق</button></div>
+</div></div>
+
+<div id="importedDlg" class="modal hidden"><div class="card mid">
+  <h3>نتيجة الاستيراد</h3>
+  <div id="idList" class="ckList"></div>
+  <div class="row end"><button class="primary" data-close>حسنًا</button></div>
 </div></div>
 
 <div id="listDlg" class="modal hidden"><div class="card wide">
@@ -251,7 +297,7 @@
     </div>
   </div>
   <div class="row">
-    <button id="lSave" class="primary">حفظ</button>
+    <button id="lSave" class="primary">حفظ وتجهيز</button>
     <button class="ghost" data-close>إلغاء</button>
     <span class="hint" id="lNote"></span>
   </div>
@@ -271,7 +317,7 @@
     <button id="asRun" class="primary">حدّد الحدود</button>
   </div>
   <div id="asRunNote" class="hint"></div>
-  <h4 class="asManual">أو بالنسخ واللصق مع أي مساعد آخر</h4>
+  <details id="manualAssist"><summary class="asManual">النسخ واللصق مع مساعد آخر</summary>
   <div class="assistGrid">
     <div class="col">
       <h4>١. انسخ إلى المساعد</h4>
@@ -285,11 +331,13 @@
       <div class="row"><button id="asApply">طبّق الرد</button><span id="asReport" class="hint"></span></div>
     </div>
   </div>
+  </details>
   <div class="row end"><button class="ghost" data-close>إغلاق</button></div>
 </div></div>
 
 <div id="checkDlg" class="modal hidden"><div class="card wide">
-  <h3>فحص الوصلات</h3>
+  <h3 id="checkTitle">فحص الوصلات</h3>
+  <div id="exportInfo"></div>
   <p class="hint" id="ckIntro"></p>
   <div id="ckList" class="ckList"></div>
   <div class="row end"><button id="ckExport" class="primary hidden">صدّر على أي حال</button><button class="ghost" data-close>إغلاق</button></div>
