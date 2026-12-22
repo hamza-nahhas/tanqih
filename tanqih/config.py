@@ -29,7 +29,7 @@ DEFAULTS = {
     "output_dir": "",          # empty = a folder named منقح next to the recording
     "ffmpeg": "",              # empty = ffmpeg on PATH, else the bundled one
     "assist_batch_chars": 30000,
-    "assist_model": "sonnet",  # the last one chosen: sonnet | opus | astra | hydrogen (autoassist.MODELS)
+    "assist_model": "sonnet",  # the last one chosen: sonnet | opus | astra | helium (autoassist.MODELS)
     "suggest_silence": 5.0,    # suggest shortening silences longer than this (seconds); 0 = off
     "suggest_loud": True,      # suggest sudden loud sounds (sneeze, cough, knock) anywhere in the file
     "detect_events": True,     # a sound-event model names laughter, sneezes, coughs (about 2 min per hour of audio)
@@ -76,6 +76,8 @@ def save_json(path, obj):
 def settings():
     s = dict(DEFAULTS)
     s.update(load_json(config_dir() / "settings.json", {}) or {})
+    if s["assist_model"] == "hydrogen":        # Helium took its place after 0.5.0
+        s["assist_model"] = "helium"
     return s
 
 

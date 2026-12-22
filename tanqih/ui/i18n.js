@@ -480,7 +480,7 @@ const EN = {
   'Sonnet من Claude، سريع': 'Sonnet from Claude, fast',
   'Opus من Claude، ويلتقط أكثر مما فات المراجِع': 'Opus from Claude, catches more of what the reviewer missed',
   'Astra من ChatGPT، سريع ويلتقط بعض ما فات المراجِع': 'Astra from ChatGPT, fast, and catches some of what the reviewer missed',
-  'Hydrogen من Gemini، قريب من Opus وأبطأ منه': 'Hydrogen from Gemini, close to Opus and slower',
+  'Helium من Gemini، قريب من Opus وأبطأ منه': 'Helium from Gemini, close to Opus and slower',
   'يحتاج هذا أداة Claude Code أو Codex (أداة ChatGPT) أو Antigravity CLI (أداة Gemini) مثبّتة على جهازك ومسجَّلة الدخول. وبدونها استعمل النسخ واللصق.': 'This needs Claude Code, Codex (ChatGPT’s tool) or Antigravity CLI (Gemini’s tool) installed on your computer and signed in. Without them, copy and paste.',
   'لا بنود مفتوحة بهذا الاختيار: ما حسمتَه أو عدّلتَه لا يغيّره المساعد، والسكتات يقيسها البرنامج من الصوت.': 'No open items in this choice: the assistant does not change what you decided or edited, and the program measures pauses from the sound itself.',
   '{} · {}. يُحسب من حدود اشتراكك، ولا يغيّر ما حسمتَه أو عدّلتَه، ويمكنك مواصلة المراجعة أثناء عمله.': '{} · {}. It counts toward your subscription’s limits, changes nothing you decided or edited, and you can go on reviewing while it works.',

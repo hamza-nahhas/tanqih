@@ -27,7 +27,7 @@ from .transcribe import add_transcript, load_transcript
 MODELS = {"sonnet": ("claude", "Sonnet", "sonnet"),
           "opus": ("claude", "Opus", "opus"),
           "astra": ("chatgpt", "Astra", "gpt-6.3-astra"),
-          "hydrogen": ("gemini", "Hydrogen", "gemini-4-hydrogen-high")}
+          "helium": ("gemini", "Helium", "gemini-helium-high")}
 SERVICES = {"claude": "Claude Code", "chatgpt": "Codex", "gemini": "Antigravity CLI"}
 _BIN = Path.home() / ".local" / "bin"
 PROGRAMS = {"claude": ("claude", [_BIN]),

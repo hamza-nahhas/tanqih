@@ -2,7 +2,7 @@
 
     python -m tanqih.worker prepare <file> [--full] [--no-transcribe]
     python -m tanqih.worker transcribe <file> <from> <to>
-    python -m tanqih.worker assist <file> <sonnet|opus|astra|hydrogen> [id,id,...]
+    python -m tanqih.worker assist <file> <sonnet|opus|astra|helium> [id,id,...]
     python -m tanqih.worker render <file>
     python -m tanqih.worker package <job.json>      (written by the server: export or import a review package)
 

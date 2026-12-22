@@ -17,7 +17,7 @@ os.environ["HOME"] = TMP
 
 import numpy as np  # noqa: E402
 
-from tanqih import assist, autoassist, items, server  # noqa: E402
+from tanqih import assist, autoassist, config, items, server  # noqa: E402
 from tanqih.config import DEFAULTS, save_json, work_dir  # noqa: E402
 
 AN = {"duration": 600.0, "pauses": [], "speech_db": -20.0, "pause_threshold_db": -40.0,
@@ -95,7 +95,7 @@ class AutoAssist(unittest.TestCase):
         self.assertEqual(items.load_state(self.media)["items"][1]["start"], 120.0)
 
     def test_signed_out(self):
-        for who, name in (("opus", "Claude Code"), ("astra", "Codex"), ("hydrogen", "Antigravity CLI")):
+        for who, name in (("opus", "Claude Code"), ("astra", "Codex"), ("helium", "Antigravity CLI")):
             with self.assertRaises(SystemExit) as e:
                 self.run_with(SIGNED_OUT, who=who)
             self.assertIn(name + " غير مسجَّل الدخول", str(e.exception))
@@ -108,11 +108,16 @@ class AutoAssist(unittest.TestCase):
                 self.assertEqual(cmd[cmd.index("--model") + 1], key)
         self.assertIn(DEFAULTS["assist_model"], autoassist.MODELS)
 
+    def test_a_saved_hydrogen_becomes_helium(self):
+        for saved, now in (("hydrogen", "helium"), ("opus", "opus")):
+            with mock.patch.object(config, "load_json", lambda *a: {"assist_model": saved}):
+                self.assertEqual(config.settings()["assist_model"], now)
+
     def test_the_item_says_which_model(self):
         self.assertEqual(self.run_with(FAKE, who="opus")[1][self.ids[0]]["proposed_name"], "Opus")
-        res, now = self.run_with(FAKE, who="hydrogen")
+        res, now = self.run_with(FAKE, who="helium")
         self.assertEqual((res["who"], now[self.ids[0]]["proposed_name"], now[self.ids[0]]["start"]),
-                         ("Hydrogen", "Hydrogen", 70.0))
+                         ("Helium", "Helium", 70.0))
 
     def test_chatgpt_reads_only_the_message(self):
         with mock.patch.object(autoassist, "find", lambda program: "codex"):
@@ -133,8 +138,8 @@ class AutoAssist(unittest.TestCase):
 
     def test_gemini_may_use_no_tool(self):
         with mock.patch.object(autoassist, "find", lambda program: "agy"):
-            cmd = autoassist.command("hydrogen", TMP)
-        self.assertEqual(cmd[cmd.index("--model") + 1], "gemini-4-hydrogen-high")
+            cmd = autoassist.command("helium", TMP)
+        self.assertEqual(cmd[cmd.index("--model") + 1], "gemini-helium-high")
         conf = json.loads(Path(cmd[cmd.index("--settings") + 1]).read_text(encoding="utf-8"))
         self.assertEqual(conf["permissions"]["allow"], [])
         for action in ("read_file", "write_file", "command", "read_url", "mcp"):

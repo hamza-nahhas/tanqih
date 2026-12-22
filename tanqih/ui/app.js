@@ -1697,7 +1697,7 @@ async function openAssist() {
 const isUndecided = i => (i.status === 'proposed' || i.status === 'pending') && !i.edited;
 const forAssistant = i => isUndecided(i) && !(i.source === 'auto' && i.category === 'سكتة');   // as in autoassist.py
 let runIds = [];
-const MODEL_NOTE = { sonnet: T('Sonnet من Claude، سريع'), opus: T('Opus من Claude، ويلتقط أكثر مما فات المراجِع'), astra: T('Astra من ChatGPT، سريع ويلتقط بعض ما فات المراجِع'), hydrogen: T('Hydrogen من Gemini، قريب من Opus وأبطأ منه') };
+const MODEL_NOTE = { sonnet: T('Sonnet من Claude، سريع'), opus: T('Opus من Claude، ويلتقط أكثر مما فات المراجِع'), astra: T('Astra من ChatGPT، سريع ويلتقط بعض ما فات المراجِع'), helium: T('Helium من Gemini، قريب من Opus وأبطأ منه') };
 function noteAssist() {
   const m = $('#asModel input:checked');
   $('#asRunNote').textContent = !m ? T('يحتاج هذا أداة Claude Code أو Codex (أداة ChatGPT) أو Antigravity CLI (أداة Gemini) مثبّتة على جهازك ومسجَّلة الدخول. وبدونها استعمل النسخ واللصق.') :
