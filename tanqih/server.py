@@ -2,6 +2,7 @@
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -18,7 +19,7 @@ from . import __version__, assist, autoassist, cutlist, seamcheck
 from .config import (MODELS, REPO, SR, UI, add_folder, config_dir, file_id, id_path, is_allowed, library, load_json,
                      media_files, output_dir, remove_folder, save_json, save_settings, settings, work_dir)
 from .items import auto_propose, default_kind, kind_of, load_state, merge_list, review_version, row_ids, save_state, state_guard, suggest
-from .media import ensure_wav, frame_db, read_wav
+from .media import ensure_wav, frame_db, peaks, read_wav
 from .transcribe import load_transcript
 
 PY = sys.executable
@@ -331,6 +332,38 @@ class H(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def send_media(self, path, ctype):
+        """A file in the ranges the browser's player asks for, so it can jump anywhere in a long recording."""
+        size = path.stat().st_size
+        m = re.fullmatch(r"bytes=(\d*)-(\d*)", (self.headers.get("Range") or "").strip())
+        a, b = 0, size - 1
+        if m and (m[1] or m[2]):
+            a = int(m[1]) if m[1] else max(0, size - int(m[2]))
+            b = min(b, int(m[2])) if m[1] and m[2] else b
+            if a > b:
+                self.send_response(416)
+                self.send_header("Content-Range", f"bytes */{size}")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+        self.send_response(206 if m else 200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(b - a + 1))
+        if m:
+            self.send_header("Content-Range", f"bytes {a}-{b}/{size}")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        left = b - a + 1
+        try:
+            with open(path, "rb") as f:
+                f.seek(a)
+                while left > 0 and (chunk := f.read(min(left, 1 << 18))):
+                    self.wfile.write(chunk)
+                    left -= len(chunk)
+        except OSError:          # the player closed the connection to ask for another place
+            self.close_connection = True
+
     def body(self):
         n = int(self.headers.get("Content-Length") or 0)
         return json.loads(self.rfile.read(n).decode("utf-8")) if n else {}
@@ -403,6 +436,16 @@ class H(BaseHTTPRequestHandler):
                 with wav_lock:           # two clips asked for at once must not both extract the audio
                     wav = ensure_wav(m)
                 return self.send(200, wav_bytes(read_wav(wav, t0, t1)), "audio/wav")
+            if parts[:2] == ["api", "peaks"] and len(parts) == 3:
+                m = media_of(parts[2])
+                with wav_lock:
+                    data = peaks(m)
+                return self.send(200, data, "application/octet-stream")
+            if parts[:2] == ["api", "audio"] and len(parts) == 3:
+                m = media_of(parts[2])
+                with wav_lock:
+                    wav = ensure_wav(m)
+                return self.send_media(wav, "audio/wav")
             return self.send(404, {"error": "not found"})
         except PermissionError as e:
             return self.send(403, {"error": str(e)})

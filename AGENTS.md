@@ -81,7 +81,10 @@ see `tanqih/share.py`). Do not edit `state.json` by hand. Use `apply`.
 - There is no build step. The UI is plain HTML, CSS and JS in `tanqih/ui/`, served by
   `tanqih/server.py` (standard library only). Long jobs run as subprocesses of `tanqih/worker.py`
   and report through `PROGRESS <pct> <message>` lines.
-- Interface text is Arabic and right-to-left.
+- Interface text is written in Arabic, right-to-left, and also shown in English, left-to-right. In
+  `app.js` wrap every text in `T` (or `H` for HTML) and add its English to `tanqih/ui/i18n.js`;
+  `tests/test_i18n.py` lists what is missing. Text that the Python side sends goes in `SAID` there.
+  What is saved in `state.json` (categories, automatic reasons) stays Arabic in both.
 - Tests: `uv run python -m unittest discover tests` (set `TANQIH_TEST_WHISPER=1` to also load the
   tiny speech model). GitHub Actions runs them on Windows, macOS (Apple Silicon and Intel) and
   Linux, and checks that the launchers open the interface.

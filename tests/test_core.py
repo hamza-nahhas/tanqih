@@ -307,6 +307,57 @@ class Features(unittest.TestCase):
         self.assertEqual(only["cuts"], 0)
 
 
+class WholeRecording(unittest.TestCase):
+    """What the interface needs to show and play any place of a recording."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.src = Path(TMP) / "whole" / "tone.wav"
+        cls.src.parent.mkdir(exist_ok=True)
+        tone_file(cls.src, 12)
+
+    def test_peaks_cover_the_recording_and_are_kept(self):
+        import numpy as np
+        from tanqih import media
+        data = np.frombuffer(media.peaks(self.src), dtype=np.int8).reshape(-1, 2)
+        self.assertAlmostEqual(len(data) / media.PEAKS_PER_SECOND, 12, delta=0.05)
+        self.assertGreater(data[:, 1].max(), 100)
+        self.assertTrue((data[:, 0] <= data[:, 1]).all())
+        kept = media.work_dir(self.src) / "peaks.bin"
+        before = kept.stat().st_mtime_ns
+        media.peaks(self.src)
+        self.assertEqual(kept.stat().st_mtime_ns, before)
+
+    def test_audio_is_sent_in_ranges(self):
+        import threading
+        import urllib.error
+        import urllib.request
+        from tanqih import config, media, server
+        config.add_folder(str(self.src.parent))
+        whole = media.ensure_wav(self.src).read_bytes()
+        srv = server.Server(("127.0.0.1", 0), server.H)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        url = f"http://127.0.0.1:{srv.server_address[1]}/api/audio/{config.file_id(self.src)}"
+
+        def get(rng=None):
+            with urllib.request.urlopen(urllib.request.Request(url, headers={"Range": rng} if rng else {}), timeout=10) as r:
+                return r.status, r.headers.get("Content-Range"), r.read()
+        try:
+            n = len(whole)
+            self.assertEqual(get(), (200, None, whole))
+            self.assertEqual(get("bytes=1000-1999"), (206, f"bytes 1000-1999/{n}", whole[1000:2000]))
+            self.assertEqual(get(f"bytes={n - 50}-"), (206, f"bytes {n - 50}-{n - 1}/{n}", whole[-50:]))
+            self.assertEqual(get("bytes=-20")[2], whole[-20:])
+            with self.assertRaises(urllib.error.HTTPError) as e:
+                get(f"bytes={n + 5}-")
+            self.assertEqual(e.exception.code, 416)
+            e.exception.close()
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+
+
 @unittest.skipUnless(os.environ.get("TANQIH_TEST_WHISPER"), "set TANQIH_TEST_WHISPER=1 to load a speech model")
 class Whisper(unittest.TestCase):
     def test_tiny_model_runs(self):

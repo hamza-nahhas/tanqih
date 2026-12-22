@@ -82,6 +82,28 @@ def read_wav(path, t0=0.0, t1=None):
     return np.frombuffer(data, dtype=np.int16)
 
 
+PEAKS_PER_SECOND = 200
+
+
+def peaks(media):
+    """The waveform of the whole recording for the interface: int8 (lowest, highest) pairs, one per 5 ms,
+    scaled so that ordinary speech fills the height."""
+    src, dst = ensure_wav(media), work_dir(media) / "peaks.bin"
+    if dst.exists() and dst.stat().st_mtime >= src.stat().st_mtime:
+        return dst.read_bytes()
+    a = read_wav(src)
+    n = SR // PEAKS_PER_SECOND
+    blocks = a[: len(a) // n * n].reshape(-1, n)
+    lo, hi = blocks.min(axis=1).astype(np.float32), blocks.max(axis=1).astype(np.float32)
+    top = max(float(np.percentile(hi, 99.5)), 650.0) if len(hi) else 650.0
+    pairs = np.stack([lo, hi], axis=1) * (121 / top)
+    data = np.clip(np.round(pairs), -127, 127).astype(np.int8).tobytes()
+    tmp = dst.with_name("peaks.tmp.bin")
+    tmp.write_bytes(data)
+    tmp.replace(dst)
+    return data
+
+
 def analyse(media, progress=None):
     """Loudness per 20 ms frame, an overview for the top strip, and the list of pauses."""
     d = work_dir(media)
