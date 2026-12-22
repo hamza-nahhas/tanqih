@@ -1,7 +1,7 @@
 """Let an assistant installed and signed in on this computer set the edges: no copying and pasting.
 
-Claude runs through Claude Code (`claude`), Gemini through Google's Antigravity CLI (`agy`; the older
-`gemini` program no longer accepts personal accounts). The batches are the ones the interface offers for
+Claude runs through Claude Code (`claude`), ChatGPT through Codex (`codex`), Gemini through Google's
+Antigravity CLI (`agy`; the older `gemini` program no longer accepts personal accounts). The batches are the ones the interface offers for
 copying (assist.export_batches). Each is sent with every tool switched off or denied, so the assistant
 only reads the text and answers. Every reply is applied as it arrives; an item the reviewer decided or
 edited is never touched."""
@@ -26,10 +26,12 @@ from .transcribe import add_transcript, load_transcript
 # key: (program, name in the interface, the program's own name for the model)
 MODELS = {"sonnet": ("claude", "Sonnet", "sonnet"),
           "opus": ("claude", "Opus", "opus"),
+          "astra": ("chatgpt", "Astra", "gpt-6.3-astra"),
           "hydrogen": ("gemini", "Hydrogen", "gemini-4-hydrogen-high")}
-SERVICES = {"claude": "Claude Code", "gemini": "Antigravity CLI"}
+SERVICES = {"claude": "Claude Code", "chatgpt": "Codex", "gemini": "Antigravity CLI"}
 _BIN = Path.home() / ".local" / "bin"
 PROGRAMS = {"claude": ("claude", [_BIN]),
+            "chatgpt": ("codex", [_BIN, Path(os.environ.get("APPDATA") or _BIN) / "npm"]),
             "gemini": ("agy", [_BIN, Path(os.environ.get("LOCALAPPDATA") or _BIN) / "agy" / "bin"])}
 PARALLEL = 3
 TIMEOUT = 20 * 60      # seconds for one batch
@@ -49,7 +51,7 @@ def find(program):
     if found:
         return found
     for folder in folders:                     # a launcher may start us without the user's PATH
-        for name in (exe + ".exe", exe):
+        for name in (exe + ".exe", exe + ".cmd", exe):
             p = Path(folder) / name
             if p.is_file():
                 return str(p)
@@ -72,6 +74,14 @@ def command(key, folder):
         return [exe, "-p", "--model", model, "--output-format", "json", "--tools", "", "--strict-mcp-config",
                 "--setting-sources", "", "--no-session-persistence", "--system-prompt",
                 "You help edit a lecture recording. Reply only in the format the message asks for."]
+    if program == "chatgpt":
+        # What is left cannot read a file, run a command or reach the network, and may not write either.
+        off = ("shell_tool", "unified_exec", "view_image", "apps", "plugins", "hooks", "browser_use",
+               "computer_use", "image_generation")
+        return [exe, "exec", "--model", model, "-c", "model_reasoning_effort=medium", "--json", "--ephemeral",
+                "--ignore-user-config", "--ignore-rules", "--skip-git-repo-check", "--sandbox", "read-only",
+                "--no-subagents", "-c", "approval_policy=never", "-c", "web_search=disabled",
+                *(x for f in off for x in ("--disable", f))]
     # Antigravity's tools cannot be switched off, only denied. These settings hold for this run alone.
     conf = Path(folder) / "settings.json"
     conf.write_text(json.dumps({
@@ -92,6 +102,33 @@ def _forget(conversation):
         pass
 
 
+def _kill(p):
+    """Stop an assistant and what it started: `codex` is a script that runs another program."""
+    if sys.platform == "win32":
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(p.pid)], capture_output=True, creationflags=_NO_WINDOW)
+    else:
+        p.terminate()
+
+
+def _read(program, out):
+    """The assistant's answer, or what it says went wrong: (text, failed)."""
+    if program == "chatgpt":                   # one event per line
+        events = [json.loads(line) for line in out.splitlines() if line.startswith("{")]
+        failed = [e for e in events if e.get("type") == "turn.failed"]
+        if failed:
+            return str((failed[-1].get("error") or {}).get("message") or ""), True
+        said = [e["item"].get("text") or "" for e in events
+                if e.get("type") == "item.completed" and e["item"].get("type") == "agent_message"]
+        return (said[-1], False) if said else ("", True)
+    res = json.loads(out)
+    if program == "claude":
+        return str(res.get("result") or ""), bool(res.get("is_error"))
+    if res.get("conversation_id"):
+        _forget(str(res["conversation_id"]))
+    bad = res.get("status") != "SUCCESS"
+    return str(res.get("error" if bad else "response") or ""), bad
+
+
 def ask(key, text):
     program, name, _ = MODELS[key]
     with tempfile.TemporaryDirectory(prefix="tanqih-", ignore_cleanup_errors=True) as folder:
@@ -105,22 +142,15 @@ def ask(key, text):
         try:
             out, err = p.communicate(text, timeout=TIMEOUT)
         except subprocess.TimeoutExpired:
-            p.kill()
+            _kill(p)
             p.communicate()
             raise AssistantError(f"لم يردّ {name} في الوقت المتوقع.") from None
         finally:
             with _lock:
                 _running.discard(p)
     try:
-        res = json.loads(out)
-        if program == "claude":
-            reply, bad = str(res.get("result") or ""), bool(res.get("is_error"))
-        else:
-            bad = res.get("status") != "SUCCESS"
-            reply = str(res.get("error" if bad else "response") or "")
-            if res.get("conversation_id"):
-                _forget(str(res["conversation_id"]))
-    except (ValueError, AttributeError):
+        reply, bad = _read(program, out)
+    except (ValueError, AttributeError, KeyError):
         reply, bad = out, p.returncode != 0
     if bad or p.returncode:
         msg = " ".join((reply or err or f"exit {p.returncode}").split())[:300]
@@ -185,7 +215,7 @@ def apply_reply(media, analysis, ids, props, name=None):
 def _on_terminate(*_):
     with _lock:
         for p in _running:
-            p.kill()
+            _kill(p)
     os._exit(1)
 
 

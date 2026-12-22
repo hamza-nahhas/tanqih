@@ -1229,10 +1229,10 @@ async function openAssist() {
 const isUndecided = i => (i.status === 'proposed' || i.status === 'pending') && !i.edited;
 const forAssistant = i => isUndecided(i) && !(i.source === 'auto' && i.category === 'سكتة');   // as in autoassist.py
 let runIds = [];
-const MODEL_NOTE = { sonnet: 'Sonnet من Claude، وهو الأسرع', opus: 'Opus من Claude، ويلتقط أكثر مما فات المراجِع', hydrogen: 'Hydrogen من Gemini، قريب من Opus وأبطأ منه' };
+const MODEL_NOTE = { sonnet: 'Sonnet من Claude، سريع', opus: 'Opus من Claude، ويلتقط أكثر مما فات المراجِع', astra: 'Astra من ChatGPT، سريع ويلتقط بعض ما فات المراجِع', hydrogen: 'Hydrogen من Gemini، قريب من Opus وأبطأ منه' };
 function noteAssist() {
   const m = $('#asModel input:checked');
-  $('#asRunNote').textContent = !m ? 'يحتاج هذا أداة Claude Code أو Antigravity CLI (وهي أداة Gemini) مثبّتة على جهازك ومسجَّلة الدخول. وبدونهما استعمل النسخ واللصق.' :
+  $('#asRunNote').textContent = !m ? 'يحتاج هذا أداة Claude Code أو Codex (أداة ChatGPT) أو Antigravity CLI (أداة Gemini) مثبّتة على جهازك ومسجَّلة الدخول. وبدونها استعمل النسخ واللصق.' :
     !runIds.length ? 'لا بنود مفتوحة بهذا الاختيار: ما حسمتَه أو عدّلتَه لا يغيّره المساعد، والسكتات يقيسها البرنامج من الصوت.' :
     `${runIds.length === 1 ? 'بند واحد' : runIds.length + ' بندًا'} · ${MODEL_NOTE[m.value]}. يُحسب من حدود اشتراكك، ولا يغيّر ما حسمتَه أو عدّلتَه، ويمكنك مواصلة المراجعة أثناء عمله.`;
 }

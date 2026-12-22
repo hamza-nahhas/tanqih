@@ -38,6 +38,7 @@ import json, sys
 sys.stdin.read()
 print(json.dumps({"is_error": True, "result": "Not logged in · Please run /login",
                   "status": "ERROR", "error": "authentication required"}))
+print("Error: Not logged in. Run `codex login`", file=sys.stderr)
 sys.exit(1)
 """
 
@@ -94,7 +95,7 @@ class AutoAssist(unittest.TestCase):
         self.assertEqual(items.load_state(self.media)["items"][1]["start"], 120.0)
 
     def test_signed_out(self):
-        for who, name in (("opus", "Claude Code"), ("hydrogen", "Antigravity CLI")):
+        for who, name in (("opus", "Claude Code"), ("astra", "Codex"), ("hydrogen", "Antigravity CLI")):
             with self.assertRaises(SystemExit) as e:
                 self.run_with(SIGNED_OUT, who=who)
             self.assertIn(name + " غير مسجَّل الدخول", str(e.exception))
@@ -112,6 +113,23 @@ class AutoAssist(unittest.TestCase):
         res, now = self.run_with(FAKE, who="hydrogen")
         self.assertEqual((res["who"], now[self.ids[0]]["proposed_name"], now[self.ids[0]]["start"]),
                          ("Hydrogen", "Hydrogen", 70.0))
+
+    def test_chatgpt_reads_only_the_message(self):
+        with mock.patch.object(autoassist, "find", lambda program: "codex"):
+            cmd = autoassist.command("astra", TMP)
+        self.assertEqual((cmd[cmd.index("--model") + 1], cmd[cmd.index("--sandbox") + 1]), ("gpt-6.3-astra", "read-only"))
+        off = {b for a, b in zip(cmd, cmd[1:]) if a == "--disable"}
+        self.assertLessEqual({"shell_tool", "unified_exec", "view_image", "apps", "plugins", "hooks"}, off)
+        self.assertIn("--ignore-user-config", cmd)
+
+    def test_chatgpt_answer(self):
+        said = [{"type": "item.completed", "item": {"type": "agent_message", "text": t}} for t in ("أقرأ", "[]")]
+        lines = [{"type": "thread.started"}, *said, {"type": "turn.completed"}]
+        read = lambda events: autoassist._read("chatgpt", "\n".join(json.dumps(e) for e in events))
+        self.assertEqual(read(lines), ("[]", False))                         # the last message is the answer
+        self.assertEqual(read([*said, {"type": "turn.failed", "error": {"message": "usage limit"}}]),
+                         ("usage limit", True))
+        self.assertEqual(read([{"type": "thread.started"}]), ("", True))
 
     def test_gemini_may_use_no_tool(self):
         with mock.patch.object(autoassist, "find", lambda program: "agy"):

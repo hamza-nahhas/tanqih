@@ -57,7 +57,7 @@
         <li><b>الصق قائمة الأوقات</b> لكل ملف، أو ضعها في ملف نصي بنفس اسم التسجيل (<span class="ltr">درس 05.txt</span> بجوار <span class="ltr">درس 05.mp3</span>).</li>
         <li><b>افرز</b> أسطر القائمة: ✂ قص أو ⭐ فائدة. الفائدة لا تُقص، بل تُحدَّد للفهرسة وملف الفوائد.</li>
         <li><b>جهّز</b>: يحلّل البرنامج الصوت ويفرّغ ما حول كل وقت. يعمل على جهازك ولا يرفع شيئًا.</li>
-        <li><b>اختياري:</b> «المساعد الذكي» يحدّد الحدود بدقة: بضغطة زر إن كان Claude Code أو Antigravity CLI (Gemini) على جهازك، أو بالنسخ واللصق مع أي مساعد.</li>
+        <li><b>اختياري:</b> «المساعد الذكي» يحدّد الحدود بدقة: بضغطة زر إن كان Claude Code أو Codex (ChatGPT) أو Antigravity CLI (Gemini) على جهازك، أو بالنسخ واللصق مع أي مساعد.</li>
         <li><b>راجع</b> كل بند: استمع للوصلة، عدّل الحدّين، واقبل أو ارفض.</li>
         <li><b>صدّر</b>: يُكتب الملف المنقّح في مجلد «منقح» بجوار الأصل، مع سجل بالقصّات.</li>
       </ol>
@@ -265,12 +265,13 @@
     <div id="asModel" class="pick" role="radiogroup" aria-label="النموذج">
       <label><input type="radio" name="asModel" value="sonnet"><span>Sonnet</span></label>
       <label><input type="radio" name="asModel" value="opus"><span>Opus</span></label>
+      <label><input type="radio" name="asModel" value="astra"><span>Astra</span></label>
       <label><input type="radio" name="asModel" value="hydrogen"><span>Hydrogen</span></label>
     </div>
     <button id="asRun" class="primary">حدّد الحدود</button>
   </div>
   <div id="asRunNote" class="hint"></div>
-  <h4 class="asManual">أو بالنسخ واللصق مع أي مساعد (ChatGPT أو غيره)</h4>
+  <h4 class="asManual">أو بالنسخ واللصق مع أي مساعد آخر</h4>
   <div class="assistGrid">
     <div class="col">
       <h4>١. انسخ إلى المساعد</h4>

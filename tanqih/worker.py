@@ -2,7 +2,7 @@
 
     python -m tanqih.worker prepare <file> [--full] [--no-transcribe]
     python -m tanqih.worker transcribe <file> <from> <to>
-    python -m tanqih.worker assist <file> <sonnet|opus|hydrogen> [id,id,...]
+    python -m tanqih.worker assist <file> <sonnet|opus|astra|hydrogen> [id,id,...]
     python -m tanqih.worker render <file>
 
 Prints "PROGRESS <0-100|-> <message>" lines that the server shows in the interface."""
