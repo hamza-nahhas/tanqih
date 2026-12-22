@@ -57,7 +57,7 @@
         <li><b>الصق قائمة الأوقات</b> لكل ملف، أو ضعها في ملف نصي بنفس اسم التسجيل (<span class="ltr">درس 05.txt</span> بجوار <span class="ltr">درس 05.mp3</span>).</li>
         <li><b>افرز</b> أسطر القائمة: ✂ قص أو ⭐ فائدة. الفائدة لا تُقص، بل تُحدَّد للفهرسة وملف الفوائد.</li>
         <li><b>جهّز</b>: يحلّل البرنامج الصوت ويفرّغ ما حول كل وقت. يعمل على جهازك ولا يرفع شيئًا.</li>
-        <li><b>اختياري:</b> انسخ نص «المساعد الذكي» إلى أي مساعد (ChatGPT أو Claude أو Gemini…) ليحدّد الحدود بدقة، والصق رده.</li>
+        <li><b>اختياري:</b> «المساعد الذكي» يحدّد الحدود بدقة: بضغطة زر إن كان Claude Code أو Antigravity CLI (Gemini) على جهازك، أو بالنسخ واللصق مع أي مساعد.</li>
         <li><b>راجع</b> كل بند: استمع للوصلة، عدّل الحدّين، واقبل أو ارفض.</li>
         <li><b>صدّر</b>: يُكتب الملف المنقّح في مجلد «منقح» بجوار الأصل، مع سجل بالقصّات.</li>
       </ol>
@@ -259,11 +259,21 @@
 
 <div id="assistDlg" class="modal hidden"><div class="card wide">
   <h3>المساعد الذكي</h3>
-  <p class="hint">يعمل مع أي مساعد محادثة: ChatGPT أو Claude أو Gemini أو غيرها، ولا يحتاج مفتاحًا. انسخ النص إلى محادثة جديدة، ثم الصق رده كاملًا هنا. ويُرسَل إليه نص التفريغ فقط، لا الصوت.</p>
+  <p class="hint">يقرأ التفريغ حول كل بند ويحدّد أين يبدأ الحذف وأين ينتهي، ثم تراجعه أنت بأذنك. يُرسَل إليه نص التفريغ وقائمة المراجِع واسم الملف، لا الصوت.</p>
+  <div class="row">
+    <select id="asWhich"><option value="open">البنود التي لم تُحسم ولم تُعدّل</option><option value="all">كل البنود</option><option value="cur">البند المفتوح فقط</option></select>
+    <div id="asModel" class="pick" role="radiogroup" aria-label="النموذج">
+      <label><input type="radio" name="asModel" value="sonnet"><span>Sonnet</span></label>
+      <label><input type="radio" name="asModel" value="opus"><span>Opus</span></label>
+      <label><input type="radio" name="asModel" value="hydrogen"><span>Hydrogen</span></label>
+    </div>
+    <button id="asRun" class="primary">حدّد الحدود</button>
+  </div>
+  <div id="asRunNote" class="hint"></div>
+  <h4 class="asManual">أو بالنسخ واللصق مع أي مساعد (ChatGPT أو غيره)</h4>
   <div class="assistGrid">
     <div class="col">
       <h4>١. انسخ إلى المساعد</h4>
-      <label class="chk"><select id="asWhich"><option value="open">البنود التي لم تُحسم ولم تُعدّل</option><option value="all">كل البنود</option><option value="cur">البند المفتوح فقط</option></select></label>
       <div id="asBatches" class="batches"></div>
       <div id="asSkipped" class="hint"></div>
     </div>
@@ -271,7 +281,7 @@
       <h4>٢. الصق رد المساعد</h4>
       <textarea id="asReply" spellcheck="false" placeholder="الصق الرد هنا (يكفي أن يحتوي على كتلة ‎```json‎ … ‎```‎). إن كانت هناك عدة دفعات فالصق ردودها معًا أو واحدًا بعد الآخر."></textarea>
       <label class="chk"><input type="checkbox" id="asForce"> طبّق حتى على البنود التي عدّلتُها بنفسي</label>
-      <div class="row"><button id="asApply" class="primary">طبّق الرد</button><span id="asReport" class="hint"></span></div>
+      <div class="row"><button id="asApply">طبّق الرد</button><span id="asReport" class="hint"></span></div>
     </div>
   </div>
   <div class="row end"><button class="ghost" data-close>إغلاق</button></div>

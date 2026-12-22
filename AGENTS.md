@@ -1,6 +1,6 @@
 # Working on a recording with a coding agent
 
-This file is for coding agents (Claude Code, Codex, Gemini CLI, ...) that a user asks to review the
+This file is for coding agents (Claude Code, Codex, Antigravity CLI, ...) that a user asks to review the
 cuts of a recording. The user reviews every cut by ear in the interface afterwards, so the job is to
 put each cut in the right place and explain why. Do not make the decision for them.
 
@@ -37,6 +37,9 @@ python -m tanqih prepare <file>                # analyse + transcribe around eve
 ]
 ```
 
+- `label`: a few words in the language of the recording saying what the cut is. Give it for every
+  item the reviewer did not describe; `apply` uses it as that item's name and category. A reviewer's
+  own description is kept.
 - `confidence`: `high` when the place and both edges are clear, `medium` when one edge is uncertain,
   and `low` otherwise.
 - Write `reason` in the language of the recording. Quote the last words kept before the cut and the

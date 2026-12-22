@@ -152,7 +152,7 @@ async function loadLibrary() {
   renderHome();
 }
 function fileStatus(f, job) {
-  if (job && !job.done) return { cls: 'run', txt: job.queued ? 'في الانتظار' : `${{ prepare: 'تجهيز', transcribe: 'تفريغ', render: 'تصدير' }[job.kind] || ''} ${Math.round(job.pct || 0)}%` };
+  if (job && !job.done) return { cls: 'run', txt: job.queued ? 'في الانتظار' : `${{ prepare: 'تجهيز', transcribe: 'تفريغ', render: 'تصدير', assist: 'المساعد' }[job.kind] || ''} ${Math.round(job.pct || 0)}%` };
   if (job && job.done && job.error && job.error !== 'أُلغي' && Date.now() / 1000 - (job.finished || 0) < 3600) return { cls: 'err', txt: 'خطأ' };
   if (f.rendered && !f.open) return { cls: 'done', txt: 'صُدّر' };
   if (!f.prepared) return f.has_list ? { cls: 'todo', txt: 'جاهز للتجهيز' } : { cls: 'none', txt: 'لا قائمة' };
@@ -363,7 +363,7 @@ function renderHead() {
     (raw.time_ref === 'remaining' ? ' (وقت متبقٍّ، حُوّل إلى <span class="ltr">' + fmt(it.approx[0]) + (it.point ? '' : ' – ' + fmt(it.approx[1])) + '</span>)' : '') : it.source === 'ai' ? 'اقترحه المساعد' : 'أضيف يدويًا';
   $('#iMeta').innerHTML = ` · ${listTxt} · المدة ${dur(it.end - it.start)}` +
     (it.events && it.events.length ? ' · سُمع: ' + it.events.map(e => `${e.kind} <span class="ltr">${fmt(e.start)}</span>`).join('، ') : '') +
-    (it.orphan ? ' · <b class="errc">حُذف من القائمة</b>' : '') + (it.proposed_by === 'ai' || it.proposed_by === 'agent' ? ' · حدّده المساعد' : it.proposed_by === 'auto' ? ' · اقتراح آلي' : '');
+    (it.orphan ? ' · <b class="errc">حُذف من القائمة</b>' : '') + (it.proposed_by === 'ai' || it.proposed_by === 'agent' ? ' · حدّده ' + escapeHtml(it.proposed_name || 'المساعد') : it.proposed_by === 'auto' ? ' · اقتراح آلي' : '');
   const r = $('#iReason');
   r.textContent = (k === '' ? 'افرزه أولًا: قص (1) أم فائدة (2)؟ '
     : k === 'benefit' ? (it.status === 'kept' ? '' : 'حدّد بداية الفائدة ونهايتها ثم «حُددت». الفائدة لا تُقص. ')
@@ -1009,7 +1009,7 @@ async function widen() {
 
 /* ---------- background jobs ---------- */
 let JOBS = {};
-const KIND = { render: 'التصدير', prepare: 'التجهيز', transcribe: 'التفريغ' };
+const KIND = { render: 'التصدير', prepare: 'التجهيز', transcribe: 'التفريغ', assist: 'عمل المساعد' };
 const EVCOL = { 'ضحك': '#f2b544', 'عطاس': '#ff6b9a', 'سعال': '#c58cff', 'تصفيق': '#3ccf8e' };
 async function startJob(kind, body, fid = S.fid) {
   if (!fid) return;
@@ -1050,11 +1050,19 @@ async function jobFinished(fid, j) {
   if (document.body.dataset.view === 'home') await loadLibrary();
   if (j.error) {
     if (j.error !== 'أُلغي') toast(`فشل ${KIND[j.kind] || 'العمل'} في «${j.name}»: ${j.error.split('\n').pop()}`, true, 9000);
+    if (j.kind === 'assist' && fid === S.fid) await reloadData();   // the replies that came before it stopped
     return;
   }
   if (j.kind === 'render') {
     toast(`تم التصدير: ${(j.result || '').split(/[\\/]/).pop()}`, false, 7000);
     api('/api/open', { id: fid, what: 'output' });
+    return;
+  }
+  if (j.kind === 'assist') {
+    if (fid === S.fid) await reloadData();
+    const r = JSON.parse(j.result || '{}');
+    toast(`${fid === S.fid ? '' : `«${j.name}»: `}حدّد ${r.who || 'المساعد'} ${r.applied || 0} بندًا` + (r.not_found ? ` · لم يجد ${r.not_found}` : '') +
+      (r.decided ? ` · تُرك ${r.decided} حسمتَها أثناء عمله` : '') + (r.failed ? ` · تعذّر ${r.failed}` : '') + '. راجعها واحدًا واحدًا.', false, 9000);
     return;
   }
   if (fid === S.fid) { toast('اكتمل ' + (KIND[j.kind] || 'العمل')); await reloadData(); }
@@ -1078,7 +1086,7 @@ function showJobBar() {
 $('#jobCancel').onclick = async () => {
   const fid = $('#job').dataset.fid; if (!fid) return;
   const j = JOBS[fid];
-  if (!confirm(`إلغاء ${KIND[j.kind] || 'العمل'} في «${j.name}»؟ ما فُرّغ حتى الآن يبقى محفوظًا.`)) return;
+  if (!confirm(`إلغاء ${KIND[j.kind] || 'العمل'} في «${j.name}»؟ ${j.kind === 'assist' ? 'ما حدّده' : 'ما فُرّغ'} حتى الآن يبقى محفوظًا.`)) return;
   await api('/api/cancel/' + fid, {}); pollJobs(true);
 };
 async function reloadData() {
@@ -1218,14 +1226,37 @@ async function openAssist() {
   $('#asReport').textContent = '';
   await buildAssist();
 }
+const isUndecided = i => (i.status === 'proposed' || i.status === 'pending') && !i.edited;
+const forAssistant = i => isUndecided(i) && !(i.source === 'auto' && i.category === 'سكتة');   // as in autoassist.py
+let runIds = [];
+const MODEL_NOTE = { sonnet: 'Sonnet من Claude، وهو الأسرع', opus: 'Opus من Claude، ويلتقط أكثر مما فات المراجِع', hydrogen: 'Hydrogen من Gemini، قريب من Opus وأبطأ منه' };
+function noteAssist() {
+  const m = $('#asModel input:checked');
+  $('#asRunNote').textContent = !m ? 'يحتاج هذا أداة Claude Code أو Antigravity CLI (وهي أداة Gemini) مثبّتة على جهازك ومسجَّلة الدخول. وبدونهما استعمل النسخ واللصق.' :
+    !runIds.length ? 'لا بنود مفتوحة بهذا الاختيار: ما حسمتَه أو عدّلتَه لا يغيّره المساعد، والسكتات يقيسها البرنامج من الصوت.' :
+    `${runIds.length === 1 ? 'بند واحد' : runIds.length + ' بندًا'} · ${MODEL_NOTE[m.value]}. يُحسب من حدود اشتراكك، ولا يغيّر ما حسمتَه أو عدّلتَه، ويمكنك مواصلة المراجعة أثناء عمله.`;
+}
+$('#asModel').onchange = e => {      // remembered for the next file too
+  CFG.settings.assist_model = e.target.value;
+  noteAssist();
+  api('/api/settings', { assist_model: e.target.value }).catch(() => {});
+};
 async function buildAssist() {
   const which = $('#asWhich').value;
+  runIds = (which === 'cur' ? (S.cur && !S.cur.free ? [S.cur] : []) : S.items).filter(forAssistant).map(i => i.id);
+  $('#asRun').disabled = true; $('#asRunNote').textContent = '';
   const ids = which === 'all' ? null : which === 'cur' ? (S.cur && !S.cur.free ? [S.cur.id] : []) :
-    S.items.filter(i => (i.status === 'proposed' || i.status === 'pending') && !i.edited).map(i => i.id);
+    S.items.filter(isUndecided).map(i => i.id);
   const box = $('#asBatches');
   if (ids && !ids.length) { box.innerHTML = '<div class="hint">لا بنود بهذا الاختيار.</div>'; $('#asSkipped').textContent = ''; return; }
   box.innerHTML = '<div class="hint">تحضير…</div>';
   const r = await api('/api/assist-export/' + S.fid, { ids });
+  const models = $$('#asModel input');
+  models.forEach(m => { m.disabled = !r.assistants.includes(m.value); });
+  const chosen = models.find(m => !m.disabled && m.value === CFG.settings.assist_model) || models.find(m => !m.disabled);
+  models.forEach(m => { m.checked = m === chosen; });
+  $('#asRun').disabled = !runIds.length || !chosen;
+  noteAssist();
   box.innerHTML = '';
   r.batches.forEach((b, k) => {
     const d = document.createElement('div'); d.className = 'batch';
@@ -1234,9 +1265,10 @@ async function buildAssist() {
     box.appendChild(d);
   });
   if (r.batches.length > 1) box.insertAdjacentHTML('beforeend', '<div class="hint">أرسل كل دفعة في محادثة مستقلة (أو في المحادثة نفسها واحدة بعد الأخرى)، والصق الردود كلها في الخانة المقابلة.</div>');
-  $('#asSkipped').textContent = r.skipped.length ? `${r.skipped.length} بندًا لم تُفرَّغ نوافذها بعد فلم تُضمَّن. جهّز الملف مرة أخرى لتفريغها.` : '';
+  $('#asSkipped').textContent = r.skipped.length ? `${r.skipped.length} بندًا لم تُفرَّغ نوافذها بعد فلم تُضمَّن هنا. زر تحديد الحدود يفرّغها أولًا، أو جهّز الملف مرة أخرى.` : '';
 }
 $('#asWhich').onchange = buildAssist;
+$('#asRun').onclick = () => { closeModal($('#assistDlg')); startJob('assist', { ids: runIds, who: $('#asModel input:checked').value }); };
 $('#asApply').onclick = async () => {
   const text = $('#asReply').value.trim(); if (!text) return toast('الصق رد المساعد أولًا', true);
   try {

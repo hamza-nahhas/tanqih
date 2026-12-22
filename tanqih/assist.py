@@ -6,9 +6,11 @@ any chat, pastes the JSON reply back, and import_reply() applies it.
 The same JSON format is accepted from the command line (`python -m tanqih apply`) for agents."""
 import json
 import re
+import time
 
 import numpy as np
 
+from . import cutlist
 from .config import FRAME, settings
 from .items import snap
 from .media import loud_bursts
@@ -33,7 +35,7 @@ INSTRUCTIONS = """\
 3. بعد المقاطعة يعيد القارئ أو الشيخ كثيرًا قراءة الجملة التي قُطعت. حينئذ وسّع الحذف ليشمل القراءة الأولى المقطوعة إلى ما قبل الإعادة، حتى لا يتكرر الكلام بعد الحذف.
 4. لا تحذف شيئًا من صلب الدرس (القراءة والشرح) إلا ما يصفه البند. وإذا كان الموضع فيه فائدة علمية مختلطة بالمزاح فاذكر ذلك في السبب.
 5. البند الموسوم «يحتاج قرارًا» (فائدة، وعظ، سؤال...): حدّد حدوده فقط، والقرار للمستخدم.
-6. البند ذو الوقت الواحد: ابحث حوله عن الشيء الموصوف (العطسة، الكلام الجانبي...) وحدّد مداه كاملًا.
+6. البند ذو الوقت الواحد: ابحث حوله عن الشيء الموصوف (العطسة، الكلام الجانبي...) وحدّد مداه كاملًا. وإن كان بلا وصف فاذكر ما وجدته في "label" بكلمات قليلة (مثل: مزح، كلام جانبي، خطأ قراءة وإعادة).
 7. إن لم تجد الموضع داخل التفريغ المعروض فأعد البند بـ "status": "not_found" واشرح ما رأيت، ولا تخمّن.
 8. يجوز أن تقترح بنودًا إضافية واضحة لم ترد في القائمة رأيتها داخل التفريغ المعروض، بمعرّف يبدأ بـ new- مع "label".
 
@@ -102,10 +104,28 @@ def covered(transcript, a, b):
     return got >= (b - a) - 3
 
 
+def item_ranges(it, transcript, D):
+    """What to show around an item, and what of it must be transcribed."""
+    pad, long_cut = settings()["window_pad"], settings()["long_cut"]
+    s, e = it["approx"]
+    if it.get("source") in ("auto", "ai"):   # found in what was transcribed; show more where there is more
+        a, b = (it.get("window") if it["source"] == "auto" else None) or [max(0, s - 20), min(D, e + 20)]
+        near = [w for w in transcript.get("windows", []) if w[0] <= b and w[1] >= a]
+        lo, hi = min([a] + [w[0] for w in near]), max([b] + [w[1] for w in near])
+        return [[max(lo, min(a, s - pad)), min(hi, max(b, e + pad))]], [[a, b]]
+    if e - s <= long_cut:
+        ranges = [[max(0, s - pad), min(D, e + pad)]]
+    else:
+        ranges = [[max(0, s - pad), min(D, s + 90)], [max(0, e - 90), min(D, e + pad)]]
+    return ranges, ranges
+
+
+def missing_ranges(st, analysis, transcript, ids):
+    return [r for it in st["items"] if it["id"] in ids
+            for r in item_ranges(it, transcript, analysis["duration"])[1] if not covered(transcript, *r)]
+
+
 def item_block(it, analysis, transcript, db, events=None):
-    pad = settings()["window_pad"]
-    long_cut = settings()["long_cut"]
-    D = analysis["duration"]
     s, e = it["approx"]
     raw = it.get("raw") or {}
     lines = [f"=== البند {it['id']} ===",
@@ -120,11 +140,8 @@ def item_block(it, analysis, transcript, db, events=None):
         lines.append("سطر القائمة كما كُتب: " + (raw.get("line") or it.get("note_list")))
     if not it.get("point"):
         lines.append(f"الاقتراح الحالي: {fmt(it['start'], True)} – {fmt(it['end'], True)}")
-    if e - s <= long_cut:
-        ranges = [[max(0, s - pad), min(D, e + pad)]]
-    else:
-        ranges = [[max(0, s - pad), min(D, s + 90)], [max(0, e - 90), min(D, e + pad)]]
-    missing = [r for r in ranges if not covered(transcript, *r)]
+    ranges, needed = item_ranges(it, transcript, analysis["duration"])
+    missing = [r for r in needed if not covered(transcript, *r)]
     for k, (a, b) in enumerate(ranges):
         if k:
             lines.append(f"  … (وسط البند لا يُعرض: من {fmt(ranges[0][1])} إلى {fmt(a)}) …")
@@ -164,7 +181,7 @@ def export_batches(name, st, analysis, transcript, db, ids=None, events=None):
 # ---------- reading the reply ----------
 
 def extract_json(text):
-    text = (text or "").replace("“", '"').replace("”", '"').replace("„", '"')
+    text = text or ""
     blocks = re.findall(r"```(?:json|JSON)?\s*(.*?)```", text, re.S) or [text]
     found = []
     for blk in blocks:
@@ -175,7 +192,10 @@ def extract_json(text):
         try:
             v = json.loads(s)
         except ValueError:
-            continue
+            try:                                 # a chat page may have curled the quotes
+                v = json.loads(re.sub("[“”„]", '"', s))
+            except ValueError:
+                continue
         if isinstance(v, dict):
             v = v.get("items") or []
         found += [x for x in v if isinstance(x, dict)]
@@ -184,11 +204,33 @@ def extract_json(text):
     return found
 
 
-def apply_proposals(st, analysis, props, force=False, by="ai"):
+def _adopt_label(it, label):
+    """Name an item after the assistant's label when nobody described it.
+
+    The reviewer's own words win: a list item keeps its label unless it says nothing (empty, only
+    punctuation, or just the category). A label that does not say what the item is, such as
+    «(مراجعة)», is kept after the assistant's. Labels the program made itself (ضحك، سكتة 5 ث) and
+    the assistant's own are replaced. The category follows the label when it was «غير مصنف»."""
+    if not label:
+        return
+    old = (it.get("label") or "").strip()
+    uncategorized = it.get("category") in (None, "", "غير مصنف")
+    if it.get("source") in ("ai", "auto") or not re.search(r"\w", old) or old == it.get("category"):
+        it["label"] = label
+    elif uncategorized:
+        it["label"] = f"{label} ({old.strip('()[] ')})"
+    if uncategorized:
+        cat = cutlist.categorize(re.sub(r"\(.*?\)", " ", label))[0]   # not from a detail in brackets
+        if cat != "غير مصنف":
+            it["category"] = cat
+
+
+def apply_proposals(st, analysis, props, force=False, by="ai", name=None):
+    """`name` is the model that answered, when the program itself asked it."""
     D, pauses = analysis["duration"], analysis["pauses"]
     by_id = {it["id"]: it for it in st["items"]}
     report = {"applied": [], "not_found": [], "skipped_edited": [], "errors": []}
-    pad = 30
+    pad, now = 30, round(time.time(), 2)
     for k, p in enumerate(props):
         iid = str(p.get("id", "")).strip()
         it = by_id.get(iid)
@@ -206,6 +248,12 @@ def apply_proposals(st, analysis, props, force=False, by="ai"):
             if st_t is None or en_t is None or en_t <= st_t:
                 report["errors"].append(f"{iid}: بند جديد بلا مدى صحيح")
                 continue
+            same = next((i for i in st["items"] if i.get("source") == "ai"
+                         and abs(i["approx"][0] - st_t) < 0.5 and abs(i["approx"][1] - en_t) < 0.5), None)
+            if same is not None:                       # the same reply applied again
+                it = same
+                iid = it["id"]
+        if it is None:
             iid = f"A{len(st['items'])}-{k}"
             it = {"id": iid, "n": "", "label": p.get("label") or "مقترح إضافي",
                   "category": p.get("category") or p.get("label") or "مقترح من المساعد", "action": "cut",
@@ -220,7 +268,7 @@ def apply_proposals(st, analysis, props, force=False, by="ai"):
         if status == "not_found":
             it["reason"] = "لم يجده المساعد: " + str(p.get("reason", ""))
             it["confidence"] = "none"
-            it["proposed_by"] = by
+            it["proposed_by"], it["proposed_at"], it["proposed_name"] = by, now, name
             report["not_found"].append(iid)
             continue
         if st_t is None or en_t is None:
@@ -239,11 +287,11 @@ def apply_proposals(st, analysis, props, force=False, by="ai"):
         conf = str(p.get("confidence", "medium")).lower()
         it["confidence"] = conf if conf in ("high", "medium", "low") else "medium"
         it["reason"] = str(p.get("reason", ""))
-        if p.get("label") and it.get("source") == "ai":
-            it["label"] = p["label"]
+        if p.get("label"):
+            _adopt_label(it, str(p["label"]).strip())
         if it["status"] not in ("approved", "kept") or force:
             it["status"] = "pending" if it.get("action") == "decide" else "proposed"
-        it["proposed_by"] = by
+        it["proposed_by"], it["proposed_at"], it["proposed_name"] = by, now, name
         it["window"] = [round(max(0, min(it["window"][0], it["start"] - pad)), 2),
                         round(min(D, max(it["window"][1], it["end"] + pad)), 2)]
         report["applied"].append(iid)

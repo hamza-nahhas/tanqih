@@ -6,7 +6,8 @@ item:
   id, n, label, category, action (cut | find | decide), raw {start,end,time_ref},
   approx [s,e], point, start, end, status (proposed | pending | approved | kept),
   confidence (high | medium | low | none), reason, source (list | manual | ai),
-  proposed_by (auto | ai | ...), edited, note, window [a,b],
+  proposed_by (auto | ai | ...), proposed_at and proposed_name (when an assistant last set it, and
+  which model), edited, note, window [a,b],
   kind (cut | benefit | "" = not sorted yet; missing in older states, see kind_of)
 list: also "kinds" {item id: kind}, the sorting chosen in the list dialog.
 
@@ -14,7 +15,10 @@ A benefit is never cut: its edges are set for the benefits file and the index, a
 status kept. An item nobody has sorted yet waits (pending) and is never cut.
 """
 import hashlib
+import os
 import re
+import time
+from contextlib import contextmanager
 
 import numpy as np
 
@@ -39,6 +43,28 @@ def load_state(media):
 
 def save_state(media, st):
     save_json(state_path(media), st)
+
+
+@contextmanager
+def state_guard(media, stale=10.0):
+    """Hold state.json from reading to writing, against the other processes too: an assistant job writes
+    while the reviewer works in the interface. A lock left by a killed job is ignored after `stale` s."""
+    path, t0, mine = work_dir(media) / "state.lock", time.time(), False
+    while not mine:
+        try:
+            os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+            mine = True
+        except (FileExistsError, PermissionError):     # Windows denies a file that is being deleted
+            if time.time() - t0 > stale:
+                break
+            time.sleep(0.02)
+    try:
+        yield
+    finally:
+        try:
+            path.unlink()
+        except OSError:
+            pass
 
 
 # ---------- snapping ----------

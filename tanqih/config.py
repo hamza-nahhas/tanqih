@@ -29,6 +29,7 @@ DEFAULTS = {
     "output_dir": "",          # empty = a folder named منقح next to the recording
     "ffmpeg": "",              # empty = ffmpeg on PATH, else the bundled one
     "assist_batch_chars": 30000,
+    "assist_model": "sonnet",  # the last one chosen: sonnet | opus | hydrogen (autoassist.MODELS)
     "suggest_silence": 5.0,    # suggest shortening silences longer than this (seconds); 0 = off
     "suggest_loud": True,      # suggest sudden loud sounds (sneeze, cough, knock) anywhere in the file
     "detect_events": True,     # a sound-event model names laughter, sneezes, coughs (about 2 min per hour of audio)

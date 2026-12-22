@@ -117,6 +117,32 @@ class Assist(unittest.TestCase):
         a2 = next(i for i in st["items"] if i["id"] == a["id"])
         self.assertEqual((a2["start"], a2["end"], a2["status"]), (55.12, 65.48, "proposed"))
 
+    def test_apply_labels(self):
+        st = {"items": [], "list": {"remaining": False,
+                                    "text": "0:01:00\n0:02:00 ?\n0:03:00 (مراجعة)\n0:04:00 عطسة"}}
+        an = analysis()
+        items.merge_list(st, an)
+        bare, q, note, sneeze = st["items"]
+        props = [{"id": i["id"], "start": f"0:0{k}:00", "end": f"0:0{k}:03", "label": "مزاح وضحك"}
+                 for k, i in enumerate(st["items"], 1)]
+        assist.apply_proposals(st, an, props)
+        self.assertEqual((bare["label"], bare["category"]), ("مزاح وضحك", "مزح"))
+        self.assertEqual(q["label"], "مزاح وضحك")
+        self.assertEqual((note["label"], note["category"]), ("مزاح وضحك (مراجعة)", "مزح"))
+        self.assertEqual((sneeze["label"], sneeze["category"]), ("عطسة", "عطاس/سعال"))   # reviewer's words win
+        assist.apply_proposals(st, an, [{"id": q["id"], "start": "0:02:00", "end": "0:02:03",
+                                         "label": "كلام جانبي (السؤال عن فلان)"}])
+        self.assertEqual(q["category"], "مزح")          # already categorized: kept
+        new = {"id": "new-1", "label": "سكتة", "start": "0:05:00", "end": "0:05:03"}
+        assist.apply_proposals(st, an, [new])
+        assist.apply_proposals(st, an, [new])           # the same reply twice adds it once
+        self.assertEqual(len(st["items"]), 5)
+
+    def test_label_category_ignores_brackets(self):
+        it = {"label": "غير مصنف", "category": "غير مصنف", "source": "list"}
+        assist._adopt_label(it, "كلام جانبي (السؤال عن فلان)")
+        self.assertEqual(it["category"], "كلام جانبي")
+
     def test_format_window(self):
         words = [{"w": "بسم", "s": 1.0, "e": 1.4, "p": 0.9}, {"w": "الله", "s": 1.45, "e": 1.9, "p": 0.3},
                  {"w": "نكمل", "s": 5.0, "e": 5.5, "p": 0.9}]

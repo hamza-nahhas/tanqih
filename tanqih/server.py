@@ -14,10 +14,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
-from . import __version__, assist, cutlist, seamcheck
+from . import __version__, assist, autoassist, cutlist, seamcheck
 from .config import (MODELS, REPO, SR, UI, add_folder, file_id, id_path, is_allowed, library, load_json,
                      media_files, output_dir, remove_folder, save_settings, settings, work_dir)
-from .items import auto_propose, default_kind, kind_of, load_state, merge_list, row_ids, save_state, suggest
+from .items import auto_propose, default_kind, kind_of, load_state, merge_list, row_ids, save_state, state_guard, suggest
 from .media import ensure_wav, frame_db, read_wav
 from .transcribe import load_transcript
 
@@ -26,19 +26,19 @@ _NO_WINDOW = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
 state_lock = threading.Lock()
 
 
-# ---------- jobs: one heavy lane (prepare / transcribe) and one light lane (render) ----------
+# ---------- jobs: a heavy lane (prepare / transcribe), a light one (render), and one that mostly waits (assist) ----------
 
 class Jobs:
     def __init__(self):
         self.jobs = {}       # fid -> job dict
         self.lock = threading.Lock()
-        self.queues = {"heavy": [], "light": []}
+        self.queues = {"heavy": [], "light": [], "assist": []}
         self.cv = threading.Condition(self.lock)
         for lane in self.queues:
             threading.Thread(target=self._loop, args=(lane,), daemon=True).start()
 
     def add(self, fid, kind, args):
-        lane = "light" if kind == "render" else "heavy"
+        lane = {"render": "light", "assist": "assist"}.get(kind, "heavy")
         with self.lock:
             j = self.jobs.get(fid)
             if j and not j["done"]:
@@ -61,7 +61,13 @@ class Jobs:
             j["cancelled"] = True
             if j["proc"]:
                 try:
-                    j["proc"].kill()
+                    if sys.platform == "win32":      # with the programs it started (ffmpeg, an assistant)
+                        subprocess.run(["taskkill", "/F", "/T", "/PID", str(j["proc"].pid)],
+                                       capture_output=True, creationflags=_NO_WINDOW)
+                    elif j["kind"] == "assist":
+                        j["proc"].terminate()        # it stops its own children first
+                    else:
+                        j["proc"].kill()
                 except OSError:
                     pass
             else:
@@ -201,7 +207,7 @@ def merge_save(disk, body):
         seen.add(it["id"])
         d = dk.get(it["id"])
         if (d and not it.get("edited") and it.get("status") not in ("approved", "kept")
-                and d.get("proposed_by") != it.get("proposed_by") and kind_of(d) == kind_of(it)):
+                and (d.get("proposed_by"), d.get("proposed_at")) != (it.get("proposed_by"), it.get("proposed_at")) and kind_of(d) == kind_of(it)):
             out.append(d)      # a job refined it after the page loaded
         else:
             out.append(it)
@@ -403,7 +409,7 @@ class H(BaseHTTPRequestHandler):
             act, fid = parts[1], parts[2]
             m = media_of(fid)
             if act == "save":
-                with state_lock:
+                with state_lock, state_guard(m):
                     path = work_dir(m) / "state.json"
                     disk = load_json(path)
                     if path.exists():
@@ -416,7 +422,7 @@ class H(BaseHTTPRequestHandler):
                     save_state(m, st)
                 return self.send(200, {"ok": True})
             if act == "list":
-                with state_lock:
+                with state_lock, state_guard(m):
                     st = load_state(m)
                     kinds = {str(k): v for k, v in (b.get("kinds") or {}).items() if v in ("cut", "benefit", "")}
                     st["list"] = {"text": b.get("text", ""), "remaining": bool(b.get("remaining")),
@@ -469,10 +475,17 @@ class H(BaseHTTPRequestHandler):
                 batches, skipped = assist.export_batches(m.name, st, an, load_transcript(m), frame_db(m),
                                                          set(ids) if ids is not None else None,
                                                          (load_json(work_dir(m) / "events.json", {}) or {}).get("events"))
-                return self.send(200, {"batches": batches, "skipped": skipped})
+                return self.send(200, {"batches": batches, "skipped": skipped,
+                                       "assistants": autoassist.available()})
+            if act == "assist":
+                ids, who = b.get("ids"), b.get("who")
+                if who not in autoassist.MODELS:
+                    return self.send(400, {"error": "مساعد غير معروف"})
+                ok = JOBS.add(fid, "assist", ["assist", str(m), who] + ([",".join(ids)] if ids is not None else []))
+                return self.send(200 if ok else 409, {"ok": ok})
             if act == "assist-import":
                 props = assist.extract_json(b.get("text", ""))
-                with state_lock:
+                with state_lock, state_guard(m):
                     st = load_state(m)
                     an = load_json(work_dir(m) / "analysis.json")
                     rep = assist.apply_proposals(st, an, props, force=bool(b.get("force")), by="ai")

@@ -2,6 +2,7 @@
 
     python -m tanqih.worker prepare <file> [--full] [--no-transcribe]
     python -m tanqih.worker transcribe <file> <from> <to>
+    python -m tanqih.worker assist <file> <sonnet|opus|hydrogen> [id,id,...]
     python -m tanqih.worker render <file>
 
 Prints "PROGRESS <0-100|-> <message>" lines that the server shows in the interface."""
@@ -76,6 +77,12 @@ def main(argv=None):
         t0, t1 = float(a[2]), float(a[3])
         add_transcript(media, [[max(0, t0), min(an["duration"], t1)]], an["duration"], progress, pct0=3)
         progress(100, "اكتمل التفريغ")
+    elif kind == "assist":
+        from .autoassist import AssistantError, run
+        try:
+            run(media, progress, a[2], set(a[3].split(",")) if len(a) > 3 else None)
+        except AssistantError as e:
+            raise SystemExit(str(e)) from None
     elif kind == "render":
         from .render import render
         st = load_state(media)
