@@ -11,6 +11,8 @@ if not errorlevel 1 goto run
 set "UV=%USERPROFILE%\.local\bin\uv.exe"
 if exist "%UV%" goto run
 echo First run: installing uv (it brings Python and the libraries)...
+rem Started from PowerShell 7, the older PowerShell here would look for its modules in the wrong place.
+set PSModulePath=
 powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://astral.sh/uv/install.ps1 | iex"
 if exist "%UV%" goto run
 echo Could not install uv. Check the internet connection and try again.

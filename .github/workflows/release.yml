@@ -58,12 +58,16 @@ jobs:
             $desktop.Items() | ForEach-Object { "$($_.Path) -> $(if ($_.IsLink) { $_.GetLink.Path })" }
             throw 'not installed, or no desktop shortcut'
           }
-          Start-Process -FilePath "$app\start-windows.bat" -WorkingDirectory $app -WindowStyle Hidden
+          # a new user's first start: this job has no uv. With an empty input the launcher does not stop at "pause".
+          New-Item empty.txt | Out-Null
+          $run = Start-Process cmd.exe -ArgumentList '/c', '.\start-windows.bat' -WorkingDirectory $app -PassThru `
+            -RedirectStandardInput empty.txt -RedirectStandardOutput out.log -RedirectStandardError err.log
           $ok = $false
-          for ($i = 0; $i -lt 60 -and -not $ok; $i++) {
-            Start-Sleep -Seconds 3
+          for ($i = 0; $i -lt 90 -and -not $ok -and -not $run.HasExited; $i++) {
+            Start-Sleep -Seconds 2
             try { $ok = (Invoke-RestMethod http://127.0.0.1:8642/api/ping).app -eq 'tanqih' } catch {}
           }
+          Get-Content out.log, err.log
           if (-not $ok) { throw 'the interface did not open' }
           taskkill /F /IM python.exe /T; taskkill /F /IM uv.exe /T
           Start-Sleep -Seconds 2
