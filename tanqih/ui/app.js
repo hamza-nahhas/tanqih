@@ -2448,12 +2448,33 @@ $('#iCat').onchange = e => {
 async function checkUpdate() {
   try {
     const u = await api('/api/update');
+    if (u.failed) toast(T`لم يعمل الإصدار ${u.failed} على جهازك فعاد البرنامج إلى ما كان عليه. عملك لم يتأثر.`, true, 12000);
+    else if (localGet('updTo') === CFG.version) toast(T`حُدّث البرنامج إلى الإصدار ${CFG.version}`, false, 5000);
+    localSet('updTo', '');
     if (!u.newer || localGet('updSeen') === u.latest) return;
     $('#updLink').textContent = T`إصدار جديد ${u.latest}`; $('#updLink').href = u.url;
-    $('#updLink').title = (u.notes || '') + T('\n\nنزّله وضعه مكان المجلد القديم؛ عملك وإعداداتك لا تتأثر.');
+    $('#updLink').title = (u.notes || '') + (u.can ? T('\n\nعملك وإعداداتك لا تتأثر بالتحديث.') : T('\n\nنزّله وضعه مكان المجلد القديم؛ عملك وإعداداتك لا تتأثر.'));
+    $('#updGo').classList.toggle('hidden', !u.can); $('#updGo').onclick = selfUpdate;
     $('#upd').classList.remove('hidden');
     $('#updX').onclick = () => { localSet('updSeen', u.latest); $('#upd').classList.add('hidden'); };
   } catch { }
+}
+/* download it, then wait for the program to come back: with new libraries this can take minutes */
+async function selfUpdate() {
+  if (S.fid && !await ensureSaved()) return;
+  stop();
+  const cover = $('#updating'), msg = $('#updatingMsg');
+  msg.textContent = T('ينزّل الإصدار الجديد…'); cover.classList.remove('hidden');
+  try {
+    const { boot } = await api('/api/ping');
+    localSet('updTo', (await api('/api/update', {})).version);
+    msg.textContent = T('يعيد التشغيل… قد يستغرق دقائق إذا احتاج مكتبات جديدة.');
+    for (;;) {
+      await new Promise(r => setTimeout(r, 1000));
+      const now = await api('/api/ping').catch(() => null);
+      if (now && now.boot !== boot) return location.reload();
+    }
+  } catch (e) { cover.classList.add('hidden'); toast(e.message, true, 8000); }
 }
 $('#btnHelp').onclick = () => openModal('#help');
 $('#btnHome').onclick = () => { location.hash = ''; };

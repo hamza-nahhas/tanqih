@@ -88,7 +88,12 @@ see `tanqih/share.py`). Do not edit `state.json` by hand. Use `apply`.
 - Tests: `uv run python -m unittest discover tests` (set `TANQIH_TEST_WHISPER=1` to also load the
   tiny speech model). GitHub Actions runs them on Windows, macOS (Apple Silicon and Intel) and
   Linux, and checks that the launchers open the interface.
-- Releases: bump `__version__` in `tanqih/__init__.py` and `pyproject.toml`, run `uv lock`, then
-  tag `vX.Y.Z` and publish a GitHub release. The interface tells users about it.
+- Releases: bump `__version__` in `tanqih/__init__.py` and `pyproject.toml`, run `uv lock`, write
+  `notes/X.Y.Z.md` (Arabic; shown on the release), then push the tag `vX.Y.Z`.
+  `.github/workflows/release.yml` builds `Tanqih.zip` and `Tanqih-Setup.exe` and publishes the release.
+  Keep these two names: the download page (`docs/index.html`, on GitHub Pages) and `tanqih/update.py` use them.
+- Updating in place (`tanqih/update.py`) works together with both launchers: exit code 75 means "start again",
+  and `.update/pending.json` left behind means "bring the old version back". After changing any of the three,
+  commit, then run `uv run python tests/update_e2e.py`.
 - Keep it working on Windows and macOS: use pathlib, pass ffmpeg arguments as lists, and do not
   rely on shell features.

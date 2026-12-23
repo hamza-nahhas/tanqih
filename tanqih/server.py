@@ -15,8 +15,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
-from . import __version__, assist, autoassist, cutlist, seamcheck
-from .config import (MODELS, REPO, SR, UI, add_folder, config_dir, file_id, id_path, is_allowed, library, load_json,
+from . import __version__, assist, autoassist, cutlist, seamcheck, update
+from .config import (MODELS, SR, UI, add_folder, config_dir, file_id, id_path, is_allowed, library, load_json,
                      media_files, output_dir, remove_folder, save_json, save_settings, settings, work_dir)
 from .items import auto_propose, default_kind, kind_of, load_state, merge_list, review_version, row_ids, save_state, state_guard, suggest
 from .media import ensure_wav, frame_db, peaks, read_wav
@@ -26,6 +26,7 @@ PY = sys.executable
 _NO_WINDOW = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
 state_lock = threading.Lock()
 wav_lock = threading.Lock()
+BOOT = f"{os.getpid()}-{time.time_ns()}"       # tells a waiting page that the program was started again
 PACKAGE = "package"        # the job key of a review package: it belongs to no single recording
 
 
@@ -37,6 +38,7 @@ class Jobs:
         self.lock = threading.Lock()
         self.queues = {"heavy": [], "light": [], "assist": []}
         self.cv = threading.Condition(self.lock)
+        self.closed = False  # while the program updates itself
         for lane in self.queues:
             threading.Thread(target=self._loop, args=(lane,), daemon=True).start()
 
@@ -44,7 +46,7 @@ class Jobs:
         lane = {"render": "light", "export": "light", "import": "light", "assist": "assist"}.get(kind, "heavy")
         with self.lock:
             j = self.jobs.get(fid)
-            if j and not j["done"]:
+            if self.closed or (j and not j["done"]):
                 return False
             self.jobs[fid] = {"kind": kind, "pct": 0, "msg": "في الانتظار…", "log": [], "done": False,
                               "error": None, "queued": True, "started": time.time(), "result": None,
@@ -52,6 +54,14 @@ class Jobs:
             self.queues[lane].append(fid)
             self.cv.notify_all()
         return True
+
+    def close(self):
+        """Take no more jobs. False if some are still at work."""
+        with self.lock:
+            if self.closed or any(not j["done"] for j in self.jobs.values()):
+                return False
+            self.closed = True
+            return True
 
     def cancel(self, fid):
         with self.lock:
@@ -248,33 +258,6 @@ def wav_bytes(samples):
     return buf.getvalue()
 
 
-_update = {"t": 0, "info": None}
-
-
-def update_info():
-    """The newest release on GitHub, checked at most every six hours. Sends nothing but the request."""
-    if not settings().get("check_updates", True):
-        return {"newer": False}
-    if time.time() - _update["t"] < 6 * 3600 and _update["info"] is not None:
-        return _update["info"]
-    info = {"newer": False, "current": __version__}
-    try:
-        req = urllib.request.Request(f"https://api.github.com/repos/{REPO}/releases/latest",
-                                     headers={"Accept": "application/vnd.github+json", "User-Agent": "tanqih"})
-        with urllib.request.urlopen(req, timeout=5) as r:
-            rel = json.loads(r.read())
-        latest = str(rel.get("tag_name", "")).lstrip("vV")
-
-        def key(v):
-            return [int(x) if x.isdigit() else 0 for x in v.split(".")]
-        info.update(latest=latest, url=rel.get("html_url"), notes=(rel.get("body") or "")[:1500],
-                    newer=bool(latest) and key(latest) > key(__version__))
-    except Exception:  # noqa: BLE001  (offline, rate-limited, no release yet)
-        pass
-    _update.update(t=time.time(), info=info)
-    return info
-
-
 def open_in_os(path):
     if sys.platform == "win32":
         os.startfile(str(path))  # noqa: S606
@@ -317,6 +300,8 @@ def pick(call):
 # ---------- HTTP ----------
 
 class H(BaseHTTPRequestHandler):
+    seen = False          # a page has asked for something
+
     def log_message(self, *a):
         pass
 
@@ -384,6 +369,7 @@ class H(BaseHTTPRequestHandler):
         return [unquote(x) for x in u.path.strip("/").split("/") if x], {k: v[0] for k, v in parse_qs(u.query).items()}
 
     def do_GET(self):
+        H.seen = True
         parts, q = self.parts()
         try:
             if not parts or parts[0] == "index.html":
@@ -394,7 +380,7 @@ class H(BaseHTTPRequestHandler):
                          "png": "image/png"}.get(ext, "application/octet-stream")
                 return self.send(200, (UI / parts[1]).read_bytes(), ctype + ("; charset=utf-8" if ext in ("js", "css") else ""))
             if parts == ["api", "ping"]:
-                return self.send(200, {"app": "tanqih", "version": __version__})
+                return self.send(200, {"app": "tanqih", "version": __version__, "boot": BOOT})
             if parts == ["api", "library"]:
                 return self.send(200, lib_view())
             if parts == ["api", "settings"]:
@@ -404,7 +390,7 @@ class H(BaseHTTPRequestHandler):
             if parts == ["api", "jobs"]:
                 return self.send(200, JOBS.public())
             if parts == ["api", "update"]:
-                return self.send(200, update_info())
+                return self.send(200, update.info())
             if parts[:2] == ["api", "file"] and len(parts) == 3:
                 m = media_of(parts[2])
                 d = work_dir(m)
@@ -452,10 +438,24 @@ class H(BaseHTTPRequestHandler):
         except Exception as e:  # noqa: BLE001
             return self.send(500, {"error": str(e)})
 
+    def self_update(self):
+        if not JOBS.close():
+            return self.send(409, {"error": "في البرنامج عمل لم ينتهِ. انتظر حتى ينتهي أو ألغه، ثم حدّث."})
+        try:
+            version = update.install(self.server.server_port)
+        except BaseException:
+            JOBS.closed = False
+            raise
+        self.send(200, {"ok": True, "version": version})
+        self.server.restart = True
+        threading.Timer(0.3, self.server.shutdown).start()
+
     def do_POST(self):
         parts, _ = self.parts()
         try:
             b = self.body()
+            if parts == ["api", "update"]:
+                return self.self_update()
             if parts == ["api", "library", "add"]:
                 path = b.get("path") or pick_folder()
                 if not path:
@@ -605,7 +605,9 @@ class H(BaseHTTPRequestHandler):
 class Server(ThreadingHTTPServer):
     # Python's server sets SO_REUSEADDR, which on Windows lets a second program bind the same port;
     # requests would then land in the wrong program.  Ask for the port exclusively instead.
-    allow_reuse_address = False
+    # Elsewhere it only lets a restart take back the port it has just left.
+    allow_reuse_address = sys.platform != "win32"
+    restart = False
 
     def server_bind(self):
         import socket
@@ -632,7 +634,15 @@ def main(argv=None):
             webbrowser.open(url)
         return
     srv = None
-    for p in range(port, port + 20):
+    waiting = update.resume()           # after an update: the page of before is still open, on this port
+    for _ in range(40 if waiting else 0):
+        try:
+            srv = Server(("127.0.0.1", waiting), H)
+            port = waiting
+            break
+        except OSError:
+            time.sleep(0.25)
+    for p in range(port, port + 20) if srv is None else ():
         try:
             srv = Server(("127.0.0.1", p), H)
             port = p
@@ -645,8 +655,16 @@ def main(argv=None):
     print(f"تنقيح {__version__} يعمل على {url}", flush=True)
     print("اترك هذه النافذة مفتوحة أثناء العمل، وأغلقها لإيقاف البرنامج.", flush=True)
     if "--no-browser" not in argv:
-        threading.Timer(0.8, lambda: webbrowser.open(url)).start()
+        def show():
+            if not (waiting and H.seen):
+                webbrowser.open(url)
+        threading.Timer(15 if waiting else 0.8, show).start()
+    update.started()
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
         pass
+    if srv.restart:
+        srv.server_close()
+        print("يُعاد تشغيل البرنامج بعد التحديث…", flush=True)
+        raise SystemExit(update.RESTART)

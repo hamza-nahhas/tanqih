@@ -30,6 +30,9 @@ jobs:
           TANQIH_TEST_WHISPER: "1"
         run: uv run python -m unittest discover tests -v
 
+      - name: The program updates itself, and goes back when the new version cannot start
+        run: uv run python tests/update_e2e.py
+
       - name: The Windows launcher opens the interface
         if: runner.os == 'Windows'
         shell: pwsh

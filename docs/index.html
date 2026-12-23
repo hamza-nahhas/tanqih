@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>تنزيل تنقيح</title>
+<meta name="description" content="برنامج مجاني يحذف من تسجيلات الدروس ما ليس منها، وتراجع أنت كل قصّة بأذنك.">
+<meta property="og:title" content="تنقيح">
+<meta property="og:description" content="برنامج مجاني يحذف من تسجيلات الدروس ما ليس منها، وتراجع أنت كل قصّة بأذنك.">
+<meta property="og:image" content="https://hamza-nahhas.github.io/tanqih/review.png">
+<meta property="og:url" content="https://hamza-nahhas.github.io/tanqih/">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%234f8ff0'/%3E%3Cg fill='none' stroke='%23fff' stroke-width='2.4' stroke-linecap='round'%3E%3Ccircle cx='10' cy='22' r='4'/%3E%3Ccircle cx='22' cy='22' r='4'/%3E%3Cpath d='M12.8 19.2 24 6M19.2 19.2 8 6'/%3E%3C/g%3E%3C/svg%3E">
+<style>
+/* the colours and the font of the program itself (tanqih/ui/style.css) */
+:root {
+  --bg: #f4f4f1; --panel: #fff; --line: #dfe2e6; --text: #1c2026; --muted: #5d636d; --accent: #2563eb;
+  --cut: #c62f2f; --cut-bg: rgba(214, 58, 58, .1); --note: #fbf0d9;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #14161a; --panel: #1b1e23; --line: #2e333a; --text: #e9e7e3; --muted: #a3a9b2; --accent: #7aabf5;
+    --cut: #ff9a9a; --cut-bg: rgba(255, 95, 95, .12); --note: #3b321d;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--bg); color: var(--text);
+  font: 18px/1.8 "Segoe UI", "Geeza Pro", Tahoma, "Noto Sans Arabic", sans-serif;
+}
+main { max-width: 820px; margin: 0 auto; padding: 56px 20px 40px; }
+h1 { margin: 0; font-size: 48px; line-height: 1.3; }
+.say { font-size: 23px; line-height: 1.75; margin: 10px 0 30px; max-width: 34em; }
+.say s { color: var(--cut); background: var(--cut-bg); padding: 1px 5px; border-radius: 4px; }
+.get { display: flex; flex-wrap: wrap; gap: 12px; }
+.get a {
+  flex: 1 1 260px; padding: 14px 22px; border-radius: 10px; text-decoration: none; text-align: center;
+  border: 2px solid #2563eb; color: var(--accent); font-size: 21px; font-weight: 600; line-height: 1.5;
+}
+.get a.mine, .get:not(.known) a { background: #2563eb; color: #fff; }
+.get a:hover { filter: brightness(1.1); }
+.get small { display: block; font-size: 15px; font-weight: 400; }
+a { color: var(--accent); }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+.under { color: var(--muted); font-size: 16px; margin: 12px 0 0; }
+.phone { background: var(--note); border-radius: 10px; padding: 12px 18px; margin: 0 0 16px; }
+.shot { display: block; width: 100%; height: auto; margin: 40px 0; border: 1px solid var(--line); border-radius: 10px; }
+h2 { font-size: 27px; margin: 44px 0 6px; }
+ol { padding-inline-start: 1.4em; margin: 10px 0; }
+li { margin: 8px 0; padding-inline-start: 4px; }
+li::marker { color: var(--muted); }
+.why { color: var(--muted); font-size: 16px; }
+footer { margin-top: 52px; padding-top: 18px; border-top: 1px solid var(--line); color: var(--muted); font-size: 16px; }
+[hidden] { display: none; }
+@media (max-width: 520px) { main { padding-top: 32px; } h1 { font-size: 38px; } .say { font-size: 20px; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>تنقيح</h1>
+  <p class="say">يحذف من تسجيلات الدروس الطويلة ما ليس منها: <s>المزاح والكلام الجانبي والعطاس والسكتات</s>، ثم تراجع أنت كل قصّة بأذنك قبل حفظ الملف.</p>
+
+  <p class="phone" id="phone" hidden>البرنامج يعمل على الكمبيوتر، لا على الجوال. أرسل رابط هذه الصفحة إلى جهازك وافتحها منه.</p>
+  <div class="get" id="get">
+    <a id="win" href="https://github.com/hamza-nahhas/tanqih/releases/latest/download/Tanqih-Setup.exe">نزّل لويندوز<small>ويندوز 10 أو 11</small></a>
+    <a id="mac" href="https://github.com/hamza-nahhas/tanqih/releases/latest/download/Tanqih.zip">نزّل لماك<small>macOS 14 أو أحدث، أو 11 مع معالج Intel</small></a>
+  </div>
+  <p class="under">مجاني. يعمل على جهازك، ولا يُرفع تسجيلك إلى أي مكان. يحتاج نحو 4 GB مساحة فارغة.</p>
+
+  <img class="shot" src="review.png" width="2160" height="1350" alt="شاشة المراجعة: التسجيل كله في الأعلى، والقص المقترح باللون الأحمر على الموجة وفي النص">
+
+  <section id="winSteps">
+    <h2>التثبيت على ويندوز</h2>
+    <ol>
+      <li>افتح الملف الذي نزل: <bdi>Tanqih-Setup.exe</bdi>.</li>
+      <li>إذا ظهرت نافذة زرقاء «قام Windows بحماية الكمبيوتر» (<bdi>Windows protected your PC</bdi>)، فاضغط <b>مزيد من المعلومات</b> (<bdi>More info</bdi>) ثم <b>التشغيل على أي حال</b> (<bdi>Run anyway</bdi>).</li>
+      <li>أكمل التثبيت، ثم شغّل «تنقيح» من سطح المكتب.</li>
+    </ol>
+  </section>
+
+  <section id="macSteps">
+    <h2>التثبيت على ماك</h2>
+    <ol>
+      <li>افتح الملف الذي نزل <bdi>Tanqih.zip</bdi> إن لم يُفتح وحده، وانقل مجلد <bdi>Tanqih</bdi> من التنزيلات إلى مكان ثابت، كمجلدك الرئيسي.</li>
+      <li>انقر نقرًا مزدوجًا على <bdi>start-mac.command</bdi> داخل المجلد. سيمنعه النظام في المرة الأولى، فأغلق الرسالة بـ <b>تم</b> (<bdi>Done</bdi>).</li>
+      <li>افتح <b>إعدادات النظام</b> ثم <b>الخصوصية والأمن</b> (<bdi>Privacy &amp; Security</bdi>)، وانزل إلى آخر الصفحة، واضغط <b>فتح على أي حال</b> (<bdi>Open Anyway</bdi>).</li>
+      <li>أكّد بكلمة مرور جهازك. بعدها يعمل بالنقر المزدوج دائمًا.</li>
+    </ol>
+  </section>
+
+  <p class="why">يظهر هذا التنبيه لأن البرنامج غير مسجَّل عند مايكروسوفت وآبل، وتسجيله مدفوع. <a href="https://github.com/hamza-nahhas/tanqih">شفرته منشورة</a> لمن أراد فحصها.</p>
+
+  <h2>أول تشغيل</h2>
+  <p>ينزّل البرنامج ما يحتاجه في بضع دقائق، ثم تُفتح الواجهة في المتصفح. اترك النافذة السوداء مفتوحة أثناء العمل، وأغلقها لإيقاف البرنامج. وعند أول تفريغ ينزّل نموذجًا حجمه نحو 1.6 GB، مرة واحدة.</p>
+
+  <h2>عندك نسخة قديمة؟</h2>
+  <p>أغلقها وثبّت الجديدة من هنا، وستجد عملك وإعداداتك كما هي. ثم احذف المجلد القديم، بعد أن تتأكد أنك لم تضع فيه تسجيلات. ومن الإصدار 0.7.0 يحدّث البرنامج نفسه بزر «حدّث الآن».</p>
+
+  <footer><a href="https://github.com/hamza-nahhas/tanqih#readme">دليل الاستعمال</a> · <a href="https://github.com/hamza-nahhas/tanqih/issues">أبلغ عن مشكلة</a></footer>
+</main>
+<script>
+// the visitor's own system first
+const ua = navigator.userAgent, get = document.querySelector('#get');
+const phone = /Android|iPhone|iPad|Mobile/.test(ua) || (/Mac/.test(ua) && navigator.maxTouchPoints > 1);
+const mine = phone ? null : /Windows/.test(ua) ? 'win' : /Mac/.test(ua) ? 'mac' : null;
+document.querySelector('#phone').hidden = !phone;
+if (phone) get.classList.add('known');
+if (mine) {
+  get.classList.add('known');
+  const b = document.querySelector('#' + mine); b.classList.add('mine'); get.prepend(b);
+  if (mine === 'mac') document.querySelector('#winSteps').before(document.querySelector('#macSteps'));
+}
+</script>
+</body>
+</html>

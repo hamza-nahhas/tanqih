@@ -1,0 +1,86 @@
+name: release
+
+# A tag vX.Y.Z publishes the release, with its notes from notes/X.Y.Z.md. A pull request only builds and tries the files.
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  zip:
+    name: Tanqih.zip (Mac, and updates)
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: version
+        run: |
+          v=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' tanqih/__init__.py)
+          grep -qx "version = \"$v\"" pyproject.toml
+          test -s "notes/$v.md"
+          if [ "$GITHUB_REF_TYPE" = tag ]; then test "$GITHUB_REF_NAME" = "v$v"; fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - run: git archive --format=zip --prefix=Tanqih/ -o Tanqih.zip HEAD && unzip -l Tanqih.zip
+      - uses: actions/upload-artifact@v4
+        with: { name: zip, path: Tanqih.zip }
+
+  windows:
+    name: Tanqih-Setup.exe
+    needs: zip
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: zip }
+      - name: Build
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          Expand-Archive Tanqih.zip files
+          & $iscc "/DVersion=${{ needs.zip.outputs.version }}" "/DSource=$PWD\files\Tanqih" /O. installer\windows.iss
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Install, open the interface, uninstall
+        shell: pwsh
+        run: |
+          Start-Process .\Tanqih-Setup.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait
+          $app = "$env:LOCALAPPDATA\Programs\Tanqih"
+          $link = Get-ChildItem ([Environment]::GetFolderPath('Desktop')) -Filter *.lnk |
+            Where-Object { (New-Object -ComObject WScript.Shell).CreateShortcut($_.FullName).TargetPath -like '*start-windows.bat' }
+          if (-not $link) { throw 'no desktop shortcut' }
+          Start-Process -FilePath "$app\start-windows.bat" -WorkingDirectory $app -WindowStyle Hidden
+          $ok = $false
+          for ($i = 0; $i -lt 60 -and -not $ok; $i++) {
+            Start-Sleep -Seconds 3
+            try { $ok = (Invoke-RestMethod http://127.0.0.1:8642/api/ping).app -eq 'tanqih' } catch {}
+          }
+          if (-not $ok) { throw 'the interface did not open' }
+          taskkill /F /IM python.exe /T; taskkill /F /IM uv.exe /T
+          Start-Sleep -Seconds 2
+          Start-Process "$app\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait
+          Start-Sleep -Seconds 3
+          if (Test-Path "$app\tanqih") { throw 'files left after uninstalling' }
+          exit 0
+      - uses: actions/upload-artifact@v4
+        with: { name: setup, path: Tanqih-Setup.exe }
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: [zip, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: dist, merge-multiple: true }
+      # gh uploads the files to a draft first, so nobody is offered a release without them
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          V: ${{ needs.zip.outputs.version }}
+        run: gh release create "v$V" dist/Tanqih-Setup.exe dist/Tanqih.zip --verify-tag --title "تنقيح $V" --notes-file "notes/$V.md"
