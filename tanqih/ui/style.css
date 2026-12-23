@@ -484,6 +484,9 @@ details.ign div { font-family: Consolas, monospace; font-size: 12px; color: var(
 .upd { display: flex; align-items: center; gap: 2px; background: var(--ok-bg); border-radius: 8px; padding: 2px 4px 2px 10px; font-size: 12.5px; }
 .upd a { color: var(--ok); font-weight: 600; text-decoration: none; }
 .upd a:hover { text-decoration: underline; }
+.updating { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; background: var(--bg); text-align: center; }
+.updating h2 { margin: 0 0 8px; }
+.updating p { margin: 4px 0; color: var(--muted); }
 select.catSel { font-size: 12.5px; padding: 0 4px; border-color: transparent; background: transparent; color: var(--muted); cursor: pointer; }
 select.catSel:hover { border-color: var(--line); }
 .ckList { display: flex; flex-direction: column; gap: 4px; max-height: 60vh; overflow-y: auto; }

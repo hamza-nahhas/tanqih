@@ -6,3 +6,11 @@
 *.css text eol=lf
 *.html text eol=lf
 *.md text eol=lf
+# not needed to use the program: left out of the release files (git archive)
+/tests export-ignore
+/docs export-ignore
+/.github export-ignore
+/installer export-ignore
+/notes export-ignore
+/.gitattributes export-ignore
+/.gitignore export-ignore

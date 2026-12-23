@@ -581,6 +581,14 @@ const EN = {
   'كُتبت العلامات في مجلد الإخراج': 'The markers are in the output folder',
   'إصدار جديد {}': 'New version {}',
   'نزّله وضعه مكان المجلد القديم؛ عملك وإعداداتك لا تتأثر.': 'Download it and put it in place of the old folder. Your work and settings are not affected.',
+  'عملك وإعداداتك لا تتأثر بالتحديث.': 'The update does not affect your work or your settings.',
+  'حدّث الآن': 'Update now',
+  'جارٍ تحديث البرنامج': 'Updating the program',
+  'ينزّل الإصدار الجديد…': 'Downloading the new version…',
+  'يعيد التشغيل… قد يستغرق دقائق إذا احتاج مكتبات جديدة.': 'Restarting… This can take a few minutes if it needs new libraries.',
+  'لا تغلق النافذة السوداء. ستعود هذه الصفحة وحدها.': 'Keep the black window open. This page comes back by itself.',
+  'حُدّث البرنامج إلى الإصدار {}': 'Updated to version {}',
+  'لم يعمل الإصدار {} على جهازك فعاد البرنامج إلى ما كان عليه. عملك لم يتأثر.': 'Version {} did not start on your computer, so the program went back to the one before. Your work is not affected.',
 };
 
 // What the program behind the page writes. The first that fits is taken, so the longer of two alike comes first.
@@ -697,6 +705,14 @@ const SAID = {
   'الحزمة من إصدار أحدث من البرنامج. حدّث البرنامج ثم استوردها.': 'The package comes from a newer version of the program. Update the program, then import it.',
   'الحزمة تالفة، أو لم يكتمل تنزيلها: {}': 'The package is damaged, or its download did not finish: {}',
   'الحزمة تالفة: {}': 'The package is damaged: {}',
+  // updating (tanqih/update.py)
+  'في البرنامج عمل لم ينتهِ. انتظر حتى ينتهي أو ألغه، ثم حدّث.': 'Some work is not finished. Wait for it or cancel it, then update.',
+  'هذه النسخة لا تحدّث نفسها': 'This copy does not update itself',
+  'تعذّر الوصول إلى التحديث. تحقق من الإنترنت ثم أعد المحاولة.': 'Could not reach the update. Check the internet connection and try again.',
+  'انقطع تنزيل التحديث. تحقق من الإنترنت ثم أعد المحاولة.': 'The download was interrupted. Check the internet connection and try again.',
+  'ملف التحديث أكبر من المتوقع': 'The update file is larger than expected',
+  'ملف التحديث تالف': 'The update file is damaged',
+  'تعذّر تبديل ملفات البرنامج: {}': 'Could not replace the program files: {}',
 };
 
 function fill(text, values) {

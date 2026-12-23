@@ -17,7 +17,7 @@
   <span id="crumb" class="crumb hidden"><span class="sep">›</span><span id="fileName"></span></span>
   <div id="stats" class="stats fileOnly"></div>
   <div class="spacer"></div>
-  <span id="upd" class="upd hidden"><a id="updLink" target="_blank" rel="noopener"></a><button id="updX" class="icon sm" title="إخفاء">✕</button></span>
+  <span id="upd" class="upd hidden"><a id="updLink" target="_blank" rel="noopener"></a><button id="updGo" class="sm hidden">حدّث الآن</button><button id="updX" class="icon sm" title="إخفاء">✕</button></span>
   <div id="job" class="job hidden" title=""><div class="bar"><i></i></div><span></span><button id="jobCancel" class="icon sm" title="إلغاء">✕</button></div>
   <span id="saveState" class="save" role="status"></span><button id="retrySave" class="hidden sm danger">أعد الحفظ</button>
   <button id="btnLang" class="ghost homeOnly" lang="en" title="English interface">EN</button>
@@ -385,6 +385,11 @@
   <div class="row"><button id="sSave" class="primary">حفظ</button><button class="ghost" data-close>إلغاء</button><span class="spacer"></span><span id="sVer" class="hint"></span></div>
 </div></div>
 
+<div id="updating" class="updating hidden" role="alert"><div>
+  <h2>جارٍ تحديث البرنامج</h2>
+  <p id="updatingMsg"></p>
+  <p>لا تغلق النافذة السوداء. ستعود هذه الصفحة وحدها.</p>
+</div></div>
 <div id="toast" class="toast hidden"></div>
 <script src="/ui/i18n.js"></script>
 <script src="/ui/app.js"></script>
