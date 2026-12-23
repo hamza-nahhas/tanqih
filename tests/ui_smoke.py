@@ -257,13 +257,61 @@ with sync_playwright() as pw:
     p.keyboard.press("Space")
     x, y = at("#wave", p.evaluate("S.cur.end"), 90)
     end, per_px = p.evaluate("[S.cur.end, (S.view[1] - S.view[0]) / wave.clientWidth]")
+    p.keyboard.down("Shift")  # freely, to the very place
     pull((x + 8, y), (x + 48, y))
+    p.keyboard.up("Shift")
     assert abs(p.evaluate("S.cur.end") - end - 40 * per_px) < 0.03
     assert playing("run.fixed")
     p.keyboard.press("Space")
     assert not p.evaluate("setEdge('start', S.cur.end + 5)")
     p.keyboard.press("Control+z")
     assert abs(p.evaluate("S.cur.end") - end) < 0.001
+
+    # Redo: forward again through what was undone, until something else is changed.
+    def faint(button):
+        return p.get_attribute(button, "aria-disabled") == "true"
+
+    p.evaluate("stop()")
+    base = p.evaluate("[S.cur.id, S.cur.start, S.cur.end]")
+    p.evaluate("setEdge('start', S.cur.start - .5); setEdge('end', S.cur.end + .5); stop()")
+    moved = p.evaluate("[S.cur.id, S.cur.start, S.cur.end]")
+    assert faint("#dRedo") and not faint("#dUndo")
+    p.keyboard.press("Control+z")
+    p.keyboard.press("Control+z")
+    assert p.evaluate("[S.cur.id, S.cur.start, S.cur.end]") == base and not faint("#dRedo")
+    p.keyboard.press("Control+Shift+Z")
+    p.keyboard.press("Control+y")
+    assert p.evaluate("[S.cur.id, S.cur.start, S.cur.end]") == moved and faint("#dRedo")
+    p.keyboard.press("Control+y")  # nothing more
+    assert p.evaluate("[S.cur.id, S.cur.start, S.cur.end]") == moved
+    p.click("#dUndo")
+    p.click("#dRedo")
+    assert p.evaluate("[S.cur.id, S.cur.start, S.cur.end]") == moved
+    p.keyboard.press("Control+z")
+    p.click("#addNote")  # looking at the note changes nothing
+    p.press("#iNote", "Escape")
+    assert p.is_visible("#addNote") and not p.is_visible("#iNote")
+    assert not faint("#dRedo")
+    p.evaluate("setEdge('end', S.cur.end + 1); stop()")  # another change: the old way forward is gone
+    assert faint("#dRedo")
+    p.keyboard.press("Control+y")
+    p.keyboard.press("Control+z")
+    p.keyboard.press("Control+z")
+    assert p.evaluate("[S.cur.id, S.cur.start, S.cur.end]") == base
+    count = p.evaluate("S.items.length")
+    p.evaluate("newCut(120, 122); stop()")  # an added item comes back, and is the one that is open
+    added = p.evaluate("S.cur.id")
+    p.keyboard.press("Control+z")
+    assert p.evaluate("[S.items.length, S.cur.id]") == [count, base[0]]
+    p.keyboard.press("Control+y")
+    assert p.evaluate("[S.items.length, S.cur.id]") == [count + 1, added]
+    p.keyboard.press("Control+z")
+    p.keyboard.press("3")  # a decision
+    p.keyboard.press("Control+z")
+    p.keyboard.press("Control+y")
+    assert p.evaluate("[S.cur.id, S.cur.status]") == [base[0], "kept"]
+    p.keyboard.press("Control+z")
+    assert p.evaluate("[S.cur.id, S.cur.start, S.cur.end]") == base
 
     # The left hand alone: items, cursor, edges, listening, and decisions that Ctrl+Z takes back.
     p.keyboard.press("Space")
@@ -317,8 +365,57 @@ with sync_playwright() as pw:
     p.keyboard.press("Backquote")
     p.evaluate("stop()")
 
+    # The line of the item: its name is edited in place, the category never makes a benefit, the edges are the user's.
+    was_open = p.evaluate("S.cur.id")
+    p.evaluate("stop(); selectItem(S.items[1]); S.cur.confidence = 'medium'; delete S.cur.placed; renderHead()")
+    name, steps = p.inner_text("#iLabel"), p.evaluate("undoStack.length")
+    p.click("#bName")
+    assert p.input_value("#iName") == name and p.evaluate("document.activeElement.id") == "iName"
+    p.keyboard.type("اسم آخر 1")  # the keys write, they decide nothing
+    p.keyboard.press("Escape")
+    assert p.inner_text("#iLabel") == name and p.evaluate("undoStack.length") == steps
+    p.click("#bName")
+    p.keyboard.type("اسم آخر 1")
+    p.keyboard.press("Enter")
+    assert p.evaluate("[S.cur.id, S.cur.label, S.cur.edited]") == [p.evaluate("S.items[1].id"), "اسم آخر 1", True]
+    assert not p.is_visible("#iName") and "اسم آخر 1" in p.inner_text("#list li.sel")
+    p.keyboard.press("Control+z")
+    assert p.inner_text("#iLabel") == name
+    p.click("#bName")
+    p.keyboard.type("اسم ثالث")
+    p.click("#list li:not(.sel)")  # a click on another item keeps the name, on the item it was written for
+    assert p.evaluate("S.items[1].label") == "اسم ثالث" and p.evaluate("S.cur.label") != "اسم ثالث"
+    p.evaluate("undo(); stop()")
+    assert p.inner_text("#iLabel") == name
+    p.click("#bName")
+    p.fill("#iName", " ")  # never without a name
+    p.keyboard.press("Enter")
+    assert p.inner_text("#iLabel") == name
+    assert "ثقة متوسطة" in p.text_content("#iMeta")
+    kind = p.evaluate("[kindOf(S.cur), S.cur.status]")
+    assert "فائدة" not in p.locator("#iCat option").all_inner_texts()
+    category = p.evaluate("[...iCat.options].find(o => !o.selected).value")
+    p.select_option("#iCat", category)
+    assert p.evaluate("S.cur.category") == category and p.evaluate("[kindOf(S.cur), S.cur.status]") == kind
+    p.keyboard.press("Escape")
+    p.click("#edgeStart [data-d='-1']")
+    assert p.evaluate("S.cur.placed") and "ثقة" not in p.text_content("#iMeta")
+    p.keyboard.press("Space")
+    p.click("#edgeEnd .lbl")
+    assert p.evaluate("Math.abs((S.view[0] + S.view[1]) / 2 - S.cur.end) < .01 && S.view[1] - S.view[0] < 7")
+    p.keyboard.press("2")
+    assert p.evaluate("kindOf(S.items[1])") == "benefit"
+    p.evaluate("stop(); selectItem(S.items[1])")
+    assert not p.is_visible("#iCat") and p.inner_text("#iStatus").startswith("فائدة")
+    for _ in range(3):
+        p.evaluate("undo(); stop()")
+    p.evaluate("selectItem(S.items[1])")
+    assert p.evaluate("[S.cur.label, kindOf(S.cur), S.cur.status]") == [name, *kind]
+    p.evaluate("id => selectItem(S.items.find(i => i.id === id))", was_open)
+
     # A failed save blocks both export and leaving the recording.
     fail.add("/api/save/a")
+    p.click("#addNote")
     p.fill("#iNote", "ملاحظة أولى")
     p.press("#iNote", "Escape")
     p.click("#btnRender")
@@ -363,7 +460,10 @@ with sync_playwright() as pw:
     assert p.locator("#list li").count() == 1
     p.click("#list li")
     opened(5)
-    assert not p.is_visible("#bSeam") and not p.is_visible("#dKeep")
+    # A benefit has no join: the button stays in its place, faint, and says why.
+    assert p.get_attribute("#bSeam", "aria-disabled") == "true" and not p.is_visible("#dKeep")
+    p.keyboard.press("f")
+    assert "الفائدة تبقى" in p.inner_text("#toast") and p.evaluate("run") is None
     assert p.is_visible("#dApprove")
     p.click("#tabs [data-k=cut]")
     p.click("#openOnly")
@@ -419,13 +519,150 @@ with sync_playwright() as pw:
         setTranscript({windows: [[0, 210]], words: w.map((x, i) => ({s: 70 + i, e: 70.8 + i, w: x, p: 1}))});
         selectItem(S.items[4]); S.cur.start = 75.9; S.cur.end = 78.9; renderHead(); draw(); }""")
     assert p.locator("#join .rep").count() == 8
-    p.click("#join [data-a=first]")
+    p.click("#joinNote [data-a=first]")
     assert 71.7 < p.evaluate("S.cur.start") < 72.01 and not p.locator("#join .rep").count()
     p.keyboard.press("t")
     assert "لحظة" in p.inner_text("#join .gone")
     p.keyboard.press("t")
 
-    # The strip, the wave and the list are resized by their edges; a double click undoes it.
+    # The text: an edge pulled over the words, the hidden middle, and the page that follows the cursor.
+    p.evaluate("""() => { stop(); setTranscript({windows: [[0, 210]], words: Array.from({length: 500}, (_, i) => ({s: i * .4, e: i * .4 + .3, w: 'كلمة' + i, p: 1}))});
+        const it = S.items[4]; it.start = gapBefore(200); it.end = gapAfter(209); selectItem(it); }""")
+
+    def word(i):
+        box = p.locator(f"#join [data-i='{i}']").bounding_box()
+        return box["x"], box["x"] + box["width"], box["y"] + box["height"] / 2
+
+    def pull_edge(edge, i):
+        box = p.locator(f"#join .h[data-edge={edge}]").bounding_box()
+        left, right, y = word(i)
+        pull((box["x"] + 2, box["y"] + 15), (right if edge == "start" else left, y))
+
+    assert p.locator("#join .run .jw").count() == 10 and not p.locator("#join button").count()
+    for edge, i, gap in (("start", 197, "gapBefore"), ("end", 212, "gapAfter"), ("start", 202, "gapBefore"), ("end", 206, "gapAfter")):
+        depth = p.evaluate("undoStack.length")
+        pull_edge(edge, i)
+        assert p.evaluate("e => S.cur[e]", edge) == p.evaluate(f"{gap}({i})"), (edge, i)
+        assert p.evaluate("undoStack.length") == depth + 1  # one pull, one step back
+        assert playing("run.fixed") and p.evaluate("drag") is None
+        p.evaluate("stop()")
+    assert p.locator("#join .run .jw").count() == 5
+    pull_edge("start", 212)  # never past the other edge
+    assert p.evaluate("S.cur.start < S.cur.end")
+    for _ in range(4):  # the refused pull is no step
+        p.keyboard.press("Control+z")
+    assert p.locator("#join .run .jw").count() == 10
+    p.evaluate("stop(); S.cur.start = gapBefore(100); S.cur.end = gapAfter(299); selectItem(S.cur)")
+    shown = p.locator("#join .run .jw").count()
+    height = p.locator("#join").bounding_box()["height"]
+    assert 10 < shown < 80 and p.is_visible("#join [data-a=open]")
+    p.evaluate("S.playhead = 80; draw()")  # inside the hidden middle: the page turns there, and comes back
+    assert p.locator("#join [data-i='200']").count() and not p.locator("#join [data-i='100']").count()
+    assert p.locator("#join").bounding_box()["height"] == height
+    p.evaluate("S.playhead = S.cur.start - 1; draw()")
+    assert p.locator("#join [data-i='100']").count()
+    p.click("#join [data-a=open]")
+    assert p.locator("#join .run .jw").count() == 200
+    p.wait_for_function("document.querySelector('#deck').getBoundingClientRect().bottom <= innerHeight + 1")
+    p.click("#join [data-a=close]")
+    assert p.locator("#join .run .jw").count() == shown
+    p.evaluate("openPlace(130)")
+    assert p.locator("#join [data-i='325']").count() and not p.locator("#join .h").count()
+    p.click("#join [data-i='327']")
+    playing()
+    assert abs(p.evaluate("run.segs[0][0]") - 327 * 0.4) < 0.06
+    p.wait_for_function("+document.querySelector('#join .now')?.dataset.i >= 328")  # the spoken word is lit
+    p.keyboard.press("Space")
+    # Words marked in the text do what a range marked on the wave does.
+    p.evaluate("stop(); S.cur.start = gapBefore(200); S.cur.end = gapAfter(209); selectItem(S.cur)") if p.evaluate("!!S.cur") else p.evaluate(
+        "stop(); S.items[4].start = gapBefore(200); S.items[4].end = gapAfter(209); selectItem(S.items[4])")
+
+    def mark(i, j):
+        a, b = word(i), word(j)
+        pull(((a[0] + a[1]) / 2, a[2]), ((b[0] + b[1]) / 2, b[2]))
+        assert p.evaluate("[...S.sel]") == p.evaluate(f"[gapBefore({min(i, j)}), gapAfter({max(i, j)})]")
+        assert p.locator("#join .jw.sel").count() == abs(i - j) + 1 and p.evaluate("run") is None
+        bar, line = p.locator("#selection").bounding_box(), word(min(i, j))
+        assert bar["y"] + bar["height"] <= line[2] and bar["x"] >= 0  # above the words, not over them
+
+    mark(194, 190)  # backwards, before the item
+    assert not p.is_visible("#selFit")
+    p.keyboard.press("g")
+    assert playing() == [p.evaluate("[...S.sel]")]
+    p.evaluate("stop()")
+    p.evaluate("window.copyText = async t => { window.copied = t; return true; }; 0")
+    p.keyboard.press("Control+c")
+    p.wait_for_function("window.copied")
+    assert p.evaluate("copied") == " ".join(f"كلمة{i}" for i in range(190, 195))
+    p.keyboard.press("Escape")
+    assert not p.is_visible("#selection") and not p.locator("#join .jw.sel").count()
+    mark(198, 211)  # over the open item: it can take the range
+    p.click("#selFit")
+    assert p.evaluate("[S.cur.start, S.cur.end]") == p.evaluate("[gapBefore(198), gapAfter(211)]")
+    p.evaluate("stop()")
+    p.keyboard.press("Control+z")
+    assert p.evaluate("S.cur.start") == p.evaluate("gapBefore(200)")
+    mark(190, 194)
+    p.click("#join [data-i='192']")  # a click plays from the word and lets the marking go
+    assert abs(playing("run.segs[0][0]") - 192 * 0.4) < 0.06 and p.evaluate("S.sel") is None
+    p.evaluate("stop()")
+    count = p.evaluate("S.items.length")
+    for key, kind in (("1", "cut"), ("2", "benefit")):
+        mark(190, 193)
+        p.keyboard.press(key)
+        assert p.evaluate("[kindOf(S.cur), S.cur.start, S.cur.end]") == [kind, *p.evaluate("[gapBefore(190), gapAfter(193)]")]
+        p.evaluate("stop()")
+        p.keyboard.press("Control+z")
+        assert p.evaluate("S.items.length") == count
+        p.evaluate("selectItem(S.items[4])")
+    p.evaluate("openPlace(130)")  # a place outside the list
+    assert p.get_attribute("#bCut", "aria-disabled") == "true"
+    mark(325, 330)
+    assert p.get_attribute("#bCut", "aria-disabled") == "false"
+    p.keyboard.press("Escape")
+    p.evaluate("openPlace(201)")  # after the last word, and then far from any: a page, and an offer to transcribe
+    assert p.locator("#join [data-i='499']").count()
+    p.evaluate("S.transcript.windows = [[0, 100]]; S.words = S.words.filter(w => w.e < 100); openPlace(110)")
+    assert p.locator("#join [data-i='249']").count()
+    p.evaluate("openPlace(180)")
+    assert not p.locator("#join .jw").count() and p.is_visible("#joinNote [data-a=transcribe]")
+    p.evaluate("S.playhead = 90; draw()")
+    assert p.locator("#join .jw").count() and not p.is_visible("#joinNote [data-a=transcribe]")
+    p.evaluate("setTranscript({windows: [[0, 210]], words: Array.from({length: 500}, (_, i) => ({s: i * .4, e: i * .4 + .3, w: 'كلمة' + i, p: 1}))})")
+    p.evaluate("selectItem(S.items[4]); setSpan(60, 65); draw()")  # near enough: each word under its sound
+    assert p.evaluate("wordBoxes.length") >= 10
+    # The boxes under the wave: as long as the sound, marked in whole words, and joined to the text by pointing.
+    box = p.evaluate("(b => [b.i, b.a, b.b, t2x(S.words[b.i].s), t2x(S.words[b.i].e)])(wordBoxes[4])")
+    assert abs(box[1] - box[3]) <= 1.5 and abs(box[2] - box[4]) <= 1.5
+    p.evaluate("S.cur.start = gapBefore(200); S.cur.end = gapAfter(209); renderHead(); setSpan(78, 86); draw()")
+    lane = p.evaluate("wave.clientHeight - 14")
+    mid = "i => wordMid(S.words[i])"
+    pull(at("#wave", p.evaluate(mid, 197), lane), at("#wave", p.evaluate(mid, 199), lane))
+    assert p.evaluate("[...S.sel]") == p.evaluate("[gapBefore(197), gapAfter(199)]")
+    assert p.locator("#join .jw.sel").count() == 3
+    p.keyboard.press("Escape")
+    p.mouse.move(*at("#wave", p.evaluate(mid, 198), 80))
+    assert p.get_attribute("#join .jw.point", "data-i") == "198" and "كلمة198" in p.inner_text("#waveTip")
+    p.hover("#join [data-i='205']")
+    assert p.evaluate("pointed") == 205 and p.locator("#join .jw.point").count() == 1
+    p.mouse.move(5, 5)
+    assert p.evaluate("pointed") == -1 and not p.locator("#join .jw.point").count()
+    # An edge that is pulled near a word holds on to it; with Shift it goes where the mouse is.
+    for shift in (False, True):
+        x, y = at("#wave", p.evaluate("S.cur.end"), 80)
+        goal = p.evaluate("t2x(gapAfter(211)) - t2x(S.cur.end)")
+        if shift:
+            p.keyboard.down("Shift")
+        pull((x + 5, y), (x + 5 + goal + 5, y))
+        p.keyboard.up("Shift")
+        assert (p.evaluate("S.cur.end") == p.evaluate("gapAfter(211)")) != shift
+        p.evaluate("stop()")
+        p.keyboard.press("Control+z")
+        p.evaluate("stop(); setSpan(78, 86); draw()")
+    p.evaluate("setSpan(40, 140); draw()")
+    assert p.evaluate("wordBoxes.length") == 0
+
+    # The strip and the wave share the height, with nothing left empty; a double click undoes it. So for the list.
     def drag_edge(selector, dx, dy):
         box = p.locator(selector).bounding_box()
         x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
@@ -437,25 +674,90 @@ with sync_playwright() as pw:
     p.set_viewport_size({"width": 1366, "height": 960})
     p.wait_for_timeout(100)
     strip, close = heights()
-    drag_edge("#waveGrip", 0, -60)
-    assert abs(heights()[1] - (close - 60)) <= 1
-    assert p.evaluate("document.activeElement === document.body")
-    drag_edge("#waveGrip", 0, 120)
-    assert abs(heights()[1] - (close + 60)) <= 1
     drag_edge("#mapGrip", 0, -50)
     assert strip - 56 <= heights()[0] <= strip - 44
+    assert abs(sum(heights()) - strip - close) <= 1
+    assert p.evaluate("document.activeElement === document.body")
     drag_edge("#mapGrip", 0, 900)  # as far as it goes: the wave gives way, the buttons stay
     deck = p.locator("#deck").bounding_box()
-    assert deck["y"] + deck["height"] <= 961 and heights()[1] >= 119
-    assert p.evaluate("+localGet('mapHeight') === size.map && size.map > 0")
+    assert abs(deck["y"] + deck["height"] - 960) <= 1 and heights()[1] >= 119
+    assert p.evaluate("+localGet('stripHeight') === mapPick && mapPick > 0")
     p.dblclick("#mapGrip")
-    p.dblclick("#waveGrip")
     assert heights() == [strip, close]
+    # The border under the wave: more lines of text or fewer, taken from the wave; the strip stays.
+    p.evaluate("S.cur.start = gapBefore(100); S.cur.end = gapAfter(299); selectItem(S.cur)")
+    tall = lambda: p.evaluate("document.querySelector('#join').clientHeight")
+    said = p.locator("#join .jw").count()
+    usual = tall()
+    before = heights()
+    drag_edge("#textGrip", 0, -70)
+    assert tall() == usual + 78 and heights() == [before[0], before[1] - 78]  # it settles on whole lines
+    assert p.locator("#join .jw").count() > said * 1.3
+    assert p.evaluate("(b => b.scrollHeight <= b.clientHeight + 6)(document.querySelector('#join'))")
+    drag_edge("#textGrip", 0, 500)
+    assert tall() == 39 and p.locator("#join .jw").count() < said
+    drag_edge("#textGrip", 0, -900)  # as far as it goes: the strip gives way too, the buttons stay
+    deck = p.locator("#deck").bounding_box()
+    assert abs(deck["y"] + deck["height"] - 960) <= 1 and heights()[1] >= 119 and heights()[0] >= 48
+    p.set_viewport_size({"width": 1366, "height": 640})  # a choice made in a large window, in a small one
+    p.wait_for_function("(b => Math.abs(b.bottom - innerHeight) <= 1)(document.querySelector('#deck').getBoundingClientRect())")
+    assert heights()[1] >= 119 and tall() % 39 == 0
+    p.set_viewport_size({"width": 1366, "height": 960})
+    p.wait_for_timeout(100)
+    p.dblclick("#textGrip")
+    assert tall() == usual and heights() == before and p.evaluate("+localGet('textHeight')") == 0
+    p.click("#join [data-a=open]")
+    whole = tall()
+    drag_edge("#textGrip", 0, 60)
+    assert abs(tall() - whole + 60) <= 1
+    p.click("#join [data-a=close]")
+    assert tall() == usual
+    p.dblclick("#textGrip")
     width = p.locator("#side").bounding_box()["width"]
     drag_edge("#grip", -60, 0)
     assert abs(p.locator("#side").bounding_box()["width"] - width - 60) <= 6
     p.dblclick("#grip")
     p.set_viewport_size({"width": 1366, "height": 768})
+
+    # Focus mode: only the recording, the wave, the text and the buttons; everything is put back on leaving.
+    def alone():
+        return not any(p.is_visible(s) for s in ("#top", "#mapBar", "#side"))
+
+    p.wait_for_timeout(100)
+    strip, close = heights()
+    p.click("#bFocus")
+    p.wait_for_function("!!document.fullscreenElement")
+    assert alone() and sum(heights()) > strip + close + 60 and p.is_visible("#deck #stats")
+    p.wait_for_function("(b => Math.abs(b.bottom - innerHeight) <= 1)(document.querySelector('#deck').getBoundingClientRect())")
+    drag_edge("#mapGrip", 0, -40)  # its sizes are its own
+    assert p.evaluate("+localGet('focus.stripHeight') > 0 && !+localGet('stripHeight')")
+    p.keyboard.press("l")
+    assert p.is_visible("#side")
+    p.keyboard.press("l")
+    fail.add("/api/save/a")  # a save that fails is still seen
+    p.evaluate("changed()")
+    p.wait_for_selector("#deck #retrySave")
+    fail.clear()
+    p.click("#retrySave")
+    p.wait_for_selector("#retrySave", state="hidden")
+    p.click("#bOpts")
+    p.keyboard.press("Escape")  # closes the menu, and only then leaves
+    assert not p.is_visible("#optsPop") and p.evaluate("focused")
+    p.keyboard.press("Escape")
+    p.wait_for_function("!document.fullscreenElement && !focused")
+    p.wait_for_function("h => map.clientHeight === h", arg=strip)
+    assert p.is_visible("#side") and p.is_visible("#top #stats") and p.is_visible("#mapBar")
+    p.keyboard.press("Shift+F")
+    p.wait_for_function("!!document.fullscreenElement")
+    assert alone()
+    p.evaluate("document.exitFullscreen()")  # left in the browser's own way
+    p.wait_for_function("!focused")
+    p.evaluate("document.documentElement.requestFullscreen = () => Promise.reject(new Error('no')); 0")
+    p.keyboard.press("Shift+F")  # refused: it works inside the window
+    assert alone() and p.evaluate("focused")
+    p.keyboard.press("Shift+F")
+    p.wait_for_function("h => map.clientHeight === h", arg=strip)
+    assert p.is_visible("#side") and p.evaluate("localGet('listHidden')") != "1"
 
     p.keyboard.press("g")
     assert len(playing()) == 1
@@ -473,13 +775,22 @@ with sync_playwright() as pw:
     p.keyboard.press("l")
     assert not p.is_visible("#side")
     p.keyboard.press("l")
-    p.click("#btnTheme")
+    p.click("#btnMore")
+    p.click("#mTheme")
     for width, height in ((1024, 700), (700, 900), (1366, 768)):
         p.set_viewport_size({"width": width, "height": height})
         p.wait_for_function("wave.width === wave.clientWidth && map.width === map.clientWidth")
         assert p.evaluate("document.documentElement.scrollWidth") <= width
         deck = p.locator("#deck").bounding_box()
-        assert deck["y"] + deck["height"] <= height + 1
+        assert abs(deck["y"] + deck["height"] - height) <= 1  # to the bottom, and no further
+    # A long note that is opened in a small window leaves the buttons where they are, under the wave.
+    p.set_viewport_size({"width": 1024, "height": 640})
+    p.evaluate("S.cur.proposed_by = 'ai'; S.cur.reason = 'سبب طويل '.repeat(80); renderHead()")
+    p.click("#why")
+    p.wait_for_function("""() => { const b = s => document.querySelector(s).getBoundingClientRect();
+        return b('.waveBox').bottom <= b('#deck').top + 1 && b('.waveBox').height >= 119; }""")
+    p.click("#why")
+    p.set_viewport_size({"width": 1366, "height": 768})
     p.click("#bOpts")
     assert p.is_visible("#context")
     p.click("#bOpts")
@@ -490,10 +801,11 @@ with sync_playwright() as pw:
 
     # English: the same place, left to right, with no Arabic but the reviewers' and the speaker's words.
     p.evaluate("selectItem(S.items[1])")
-    p.click("#btnLang")
-    p.wait_for_function("document.dir === 'ltr' && S.cur && S.peaks")
+    p.click("#btnMore")
+    p.click("#mLang")
+    p.wait_for_function("document.dir === 'ltr' && typeof S !== 'undefined' && S.cur && S.peaks")
     opened(1)
-    arabic = """() => { const out = [], own = '#btnLang, #resume, #iCat, #aCat, #list, #iLabel, #iReason, #join, #fileName, .nm, .fName, .toast, #sLang, script, style';
+    arabic = """() => { const out = [], own = '#btnLang, #mLang, #resume, #iCat, #aCat, #list, #iLabel, #iReason, #join, #fileName, .nm, .fName, .toast, #sLang, script, style';
         const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
         while (walk.nextNode()) { const n = walk.currentNode; if (/[\u0621-\u064a]/.test(n.data) && !n.parentElement.closest(own)) out.push(n.data); }
         for (const e of document.querySelectorAll('[title], [placeholder], [aria-label]'))
@@ -511,7 +823,7 @@ with sync_playwright() as pw:
         p.wait_for_function("wave.width === wave.clientWidth && map.width === map.clientWidth")
         assert p.evaluate("document.documentElement.scrollWidth") <= width
         deck = p.locator("#deck").bounding_box()
-        assert deck["y"] + deck["height"] <= height + 1
+        assert abs(deck["y"] + deck["height"] - height) <= 1  # to the bottom, and no further
     p.evaluate("""() => { S.cur.source = S.cur.proposed_by = 'auto'; S.cur.label = 'سكتة 7 ث';
         S.cur.reason = 'اقتراح آلي: ضحك (ثقة 41%).'; renderHead(); }""")
     assert p.inner_text("#iLabel") == "Pause, 7 s"
