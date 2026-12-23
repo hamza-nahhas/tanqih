@@ -7,7 +7,7 @@ item:
   approx [s,e], point, start, end, status (proposed | pending | approved | kept),
   confidence (high | medium | low | none), reason, source (list | manual | ai),
   proposed_by (auto | ai | ...), proposed_at and proposed_name (when an assistant last set it, and
-  which model), edited, note, window [a,b],
+  which model), edited, placed (the user set the edges), note, window [a,b],
   kind (cut | benefit | "" = not sorted yet; missing in older states, see kind_of)
 list: also "kinds" {item id: kind}, the sorting chosen in the list dialog.
 

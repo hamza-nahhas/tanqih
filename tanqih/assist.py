@@ -286,6 +286,7 @@ def apply_proposals(st, analysis, props, force=False, by="ai", name=None):
             it["start"], it["end"] = round(st_t, 2), round(en_t, 2)
         conf = str(p.get("confidence", "medium")).lower()
         it["confidence"] = conf if conf in ("high", "medium", "low") else "medium"
+        it.pop("placed", None)       # the edges are the assistant's again, not the user's
         it["reason"] = str(p.get("reason", ""))
         if p.get("label"):
             _adopt_label(it, str(p["label"]).strip())

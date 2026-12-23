@@ -116,6 +116,11 @@ class Assist(unittest.TestCase):
         self.assertEqual(len(rep["errors"]), 1)
         a2 = next(i for i in st["items"] if i["id"] == a["id"])
         self.assertEqual((a2["start"], a2["end"], a2["status"]), (55.12, 65.48, "proposed"))
+        b["placed"] = True           # the user set its edges: the assistant's confidence is about others
+        assist.apply_proposals(st, an, props[1:2])
+        self.assertTrue(b["placed"])
+        assist.apply_proposals(st, an, props[1:2], force=True)
+        self.assertNotIn("placed", b)
 
     def test_apply_labels(self):
         st = {"items": [], "list": {"remaining": False,

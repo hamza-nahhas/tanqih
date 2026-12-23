@@ -15,27 +15,34 @@
 <header id="top">
   <button id="btnHome" class="brand" title="التسجيلات">✂ تنقيح</button>
   <span id="crumb" class="crumb hidden"><span class="sep">›</span><span id="fileName"></span></span>
+  <div id="stats" class="stats fileOnly"></div>
   <div class="spacer"></div>
   <span id="upd" class="upd hidden"><a id="updLink" target="_blank" rel="noopener"></a><button id="updX" class="icon sm" title="إخفاء">✕</button></span>
   <div id="job" class="job hidden" title=""><div class="bar"><i></i></div><span></span><button id="jobCancel" class="icon sm" title="إلغاء">✕</button></div>
   <span id="saveState" class="save" role="status"></span><button id="retrySave" class="hidden sm danger">أعد الحفظ</button>
-  <button id="btnLang" class="ghost" lang="en" title="English interface">EN</button>
-  <button id="btnTheme" class="icon" title="الوضع النهاري / الليلي">☾</button>
-  <button id="btnSettings" class="icon" title="الإعدادات">⚙</button>
+  <button id="btnLang" class="ghost homeOnly" lang="en" title="English interface">EN</button>
+  <button id="btnTheme" class="icon homeOnly" title="الوضع النهاري / الليلي">☾</button>
+  <button id="btnSettings" class="icon homeOnly" title="الإعدادات">⚙</button>
   <span class="fileOnly">
-    <button id="btnList" title="قائمة الأوقات لهذا الملف">قائمة الأوقات</button>
     <button id="btnAssist" title="اطلب من أي مساعد ذكي تحديد الحدود بدقة">المساعد الذكي</button>
     <span class="dropdown">
       <button id="btnMore" class="icon" title="المزيد">⋯</button>
       <span id="moreMenu" class="pop hidden">
+        <button id="btnList" title="قائمة الأوقات لهذا الملف">قائمة الأوقات</button>
+        <hr>
         <button id="btnPrepare">تجهيز / تفريغ النوافذ</button>
         <button id="btnFull">تفريغ الملف كاملًا (بطيء)</button>
         <button id="btnBulk" title="قبول كل البنود ذات الثقة العالية التي لم تُحسم">قبول المقترحات عالية الثقة</button>
+        <hr>
         <button id="btnCheck">فحص الوصلات</button>
         <button id="btnMarkers" title="ملف علامات لـ Audacity وآخر لـ DaVinci Resolve، دون تصدير الصوت">تصدير العلامات فقط</button>
         <button id="btnShare" title="حزمة فيها التفريغ والاقتراحات والقرارات، لمراجع آخر أو لإعادة قراراتك">شارك هذا الملف للمراجعة</button>
         <button id="btnOpenOut">فتح مجلد الإخراج</button>
+        <hr>
         <button id="btnHelp">الاختصارات</button>
+        <button id="mSettings">الإعدادات</button>
+        <button id="mTheme"></button>
+        <button id="mLang" lang="en">English</button>
       </span>
     </span>
     <button id="btnRender" class="primary">تصدير</button>
@@ -70,13 +77,12 @@
 <!-- the whole recording, always on the screen -->
 <div id="mapBar" class="ready">
   <button id="toggleSide" title="إظهار قائمة البنود أو إخفاؤها (L)" aria-controls="side">القائمة <kbd>L</kbd></button>
-  <div id="stats" class="stats"></div>
-  <span class="spacer"></span>
   <div class="chips" id="tabs" title="أظهر أو أخفِ في الخريطة والقائمة"></div>
+  <span class="spacer"></span>
   <input id="queueSearch" type="search" aria-label="بحث في البنود والكلام" placeholder="ابحث في البنود والكلام…" title="Enter: الموضع التالي">
 </div>
 <div id="mapBox" class="ready"><canvas id="map"></canvas><div id="mapTip" class="mapTip hidden"></div></div>
-<div id="mapGrip" class="hGrip ready" role="separator" aria-label="ارتفاع شريط التسجيل" aria-orientation="horizontal" tabindex="0" title="اسحب لتغيير ارتفاع شريط التسجيل · نقرتان: الحجم التلقائي"></div>
+<div id="mapGrip" class="hGrip ready" role="separator" aria-label="ارتفاع شريط التسجيل" aria-orientation="horizontal" tabindex="0" title="اسحب لتقسيم الشاشة بين شريط التسجيل والموجة · نقرتان: الحجم التلقائي"></div>
 <main>
   <aside id="side" class="ready">
     <div class="queueTools"><button id="btnAdd" title="أضف قصًّا لم يرد في القائمة (N)، أو اسحب على الموجة">+ قص جديد</button><span class="spacer"></span><button id="openOnly" class="ghost" aria-pressed="false" title="أظهر ما لم يُحسم فقط">لم يُحسم</button></div>
@@ -84,90 +90,95 @@
   </aside>
   <div id="grip" class="ready" role="separator" aria-label="عرض القائمة" aria-orientation="vertical" tabindex="0" title="اسحب لتغيير عرض القائمة · نقرتان: الحجم التلقائي"></div>
   <section id="editor">
+    <!-- the close view of the sound; its words show underneath when it is near enough -->
+    <div class="waveBox ready">
+      <canvas id="wave"></canvas>
+      <span class="waveTools">
+        <button id="bTr" class="hidden" title="ليظهر الكلام تحت الصوت في هذا الجزء">فرّغ ما يظهر</button>
+        <button id="bSnap" class="icon forItem" title="ألصق الحدّين بأقرب سكتة (B)">⌇</button>
+        <button id="zOut" class="icon" title="تبعيد (عجلة الفأرة)">−</button>
+        <button id="zIn" class="icon" title="تقريب (عجلة الفأرة)">+</button>
+        <button id="zAll" class="icon" title="أظهر البند كاملًا">⤢</button>
+      </span>
+      <div id="waveTip" class="tip hidden"></div>
+      <div id="loading" class="loading hidden">تحميل الصوت…</div>
+    </div>
+    <div id="textGrip" class="hGrip ready" role="separator" aria-label="ارتفاع النص" aria-orientation="horizontal" tabindex="0" title="اسحب لتقسيم الشاشة بين الموجة والنص · نقرتان: الحجم التلقائي"></div>
+    <!-- the item, and what is said around it -->
     <div id="about">
       <div id="empty" class="empty"></div>
       <div id="panel" class="hidden">
         <div class="titleRow">
-          <h2 id="iLabel" dir="auto"></h2>
+          <div class="itemName">
+            <i id="iDot"></i><span id="iNum"></span>
+            <h2><button id="bName" title="انقر لتعديل الاسم"><bdi id="iLabel"></bdi></button></h2>
+            <input id="iName" class="hidden" dir="auto" aria-label="اسم البند" autocomplete="off">
+          </div>
           <span id="iStatus" class="status"></span>
-          <span id="iConf" class="conf"></span>
-          <span id="iMeta" class="meta"></span>
-          <input id="iNote" dir="auto" aria-label="ملاحظة" placeholder="ملاحظة…">
-          <select id="iCat" class="catSel" title="التصنيف. اختر «فائدة» ليُحفظ هذا المقطع في ملف الفوائد عند التصدير."></select>
-          <span id="iKind" class="kindSw" title="قص أم فائدة؟ (1 / 2)"><button data-k="cut">قص</button><button data-k="benefit">فائدة</button></span>
-        </div>
-        <div class="reasonRow"><div id="iReason" class="reason" dir="auto"></div><button id="reasonMore" class="ghost sm hidden">المزيد</button></div>
-        <div id="join" class="join"></div>
-      </div>
-    </div>
-    <!-- the close view: sound with its words underneath -->
-    <div class="waveBox ready">
-      <canvas id="wave"></canvas>
-      <div id="waveTip" class="tip hidden"></div>
-      <div id="loading" class="loading hidden">تحميل الصوت…</div>
-      <div id="selection" class="hidden"><bdi id="selTime"></bdi><button id="selCut">✂ قص <kbd>1</kbd></button><button id="selBen">فائدة <kbd>2</kbd></button><button id="selPlay">▶ اسمعه <kbd>G</kbd></button><button id="selEdit">تفاصيل…</button><button id="selCancel" class="ghost" title="إلغاء (Esc)">✕</button></div>
-    </div>
-    <div id="waveGrip" class="hGrip ready" role="separator" aria-label="ارتفاع الموجة" aria-orientation="horizontal" tabindex="0" title="اسحب لتغيير ارتفاع الموجة · نقرتان: الحجم التلقائي"></div>
-    <div id="deck" class="ready">
-      <div class="deckBar">
-        <button id="bPlay" class="play" title="تشغيل / إيقاف (مسافة)">▶</button>
-        <button id="bSeam" class="forCut" title="اسمع ما قبل القص وما بعده موصولين (F)">الوصلة <kbd>F</kbd></button>
-        <span id="ab" class="ab" role="group" aria-label="ما تسمعه" title="بدّل بين التسجيل بعد القص والتسجيل الأصلي، حتى أثناء السماع (T)"><button data-v="after" aria-pressed="true">بعد القص</button><button data-v="before" aria-pressed="false">الأصل</button></span><kbd>T</kbd>
-        <span class="now"><bdi id="clock">0:00.0</bdi><span id="playingMode" role="status"></span></span>
-        <span class="spacer"></span>
-        <div class="range forItem">
-          <div class="edge" id="edgeStart">
-            <span class="lbl" title="انقر للتقريب عند البداية">البداية</span>
-            <button data-d="-1" class="icon sm" title="كلمة إلى الوراء (Z) · مع Shift: عُشر ثانية">‹<kbd>Z</kbd></button>
-            <input class="tc" id="tStart" aria-label="البداية" title="اكتب الوقت، أو Q لوضع البداية عند المؤشر" dir="ltr" autocomplete="off" spellcheck="false">
-            <button data-d="1" class="icon sm" title="كلمة إلى الأمام (X) · مع Shift: عُشر ثانية"><kbd>X</kbd>›</button>
-          </div>
-          <bdi id="iDur" title="مدة المقطع"></bdi>
-          <div class="edge" id="edgeEnd">
-            <button data-d="-1" class="icon sm" title="كلمة إلى الوراء (C) · مع Shift: عُشر ثانية">‹<kbd>C</kbd></button>
-            <input class="tc" id="tEnd" aria-label="النهاية" title="اكتب الوقت، أو E لوضع النهاية عند المؤشر" dir="ltr" autocomplete="off" spellcheck="false">
-            <button data-d="1" class="icon sm" title="كلمة إلى الأمام (V) · مع Shift: عُشر ثانية"><kbd>V</kbd>›</button>
-            <span class="lbl" title="انقر للتقريب عند النهاية">النهاية</span>
+          <select id="iCat" title="التصنيف" aria-label="التصنيف"></select>
+          <button id="why" class="ghost sm" aria-expanded="false" aria-controls="whyRow">لماذا هنا؟</button>
+          <button id="addNote" class="ghost sm" title="تعليق منك على البند: تجده في البحث، ويصل إلى من تشاركه المراجعة، ويُكتب في سجل القص عند التصدير. لا يُكتب في ملف الفوائد.">+ ملاحظة</button>
+          <input id="iNote" class="hidden" dir="auto" aria-label="ملاحظة" placeholder="ملاحظة…">
+          <div class="range">
+            <div class="edge" id="edgeStart" role="group" aria-label="البداية">
+              <button class="lbl" title="انقر للتقريب عند البداية">البداية</button>
+              <button class="nudge" data-d="-1" title="كلمة إلى الوراء (Z) · مع Shift: عُشر ثانية"><kbd>Z</kbd></button>
+              <input class="tc" id="tStart" aria-label="البداية" title="اكتب الوقت، أو Q لوضع البداية عند المؤشر" dir="ltr" autocomplete="off" spellcheck="false">
+              <button class="nudge" data-d="1" title="كلمة إلى الأمام (X) · مع Shift: عُشر ثانية"><kbd>X</kbd></button>
+            </div>
+            <span class="len" title="مدة المقطع"><span>المدة</span> <bdi id="iDur"></bdi></span>
+            <div class="edge" id="edgeEnd" role="group" aria-label="النهاية">
+              <button class="lbl" title="انقر للتقريب عند النهاية">النهاية</button>
+              <button class="nudge" data-d="-1" title="كلمة إلى الوراء (C) · مع Shift: عُشر ثانية"><kbd>C</kbd></button>
+              <input class="tc" id="tEnd" aria-label="النهاية" title="اكتب الوقت، أو E لوضع النهاية عند المؤشر" dir="ltr" autocomplete="off" spellcheck="false">
+              <button class="nudge" data-d="1" title="كلمة إلى الأمام (V) · مع Shift: عُشر ثانية"><kbd>V</kbd></button>
+            </div>
           </div>
         </div>
+        <div id="whyRow" class="whyRow hidden"><span id="iMeta" class="meta"></span><div id="iReason" class="reason" dir="auto"></div></div>
       </div>
-      <div class="deckBar">
-        <div class="decide forItem">
-          <button id="dApprove" class="ok forSorted" title="Enter">✓ يُقص</button>
-          <button id="dKeep" class="keep forCut" title="3 / K">أبقِه <kbd>3</kbd></button>
-          <button id="dSortCut" class="ok forUnsorted" title="1">قص <kbd>1</kbd></button>
-          <button id="dSortBen" class="ben forUnsorted" title="2">فائدة <kbd>2</kbd></button>
-        </div>
-        <button id="prevItem" class="icon" title="البند السابق (W)"></button><button id="nextItem" class="icon" title="البند التالي (S)"></button>
-        <button id="dUndo" class="icon" title="تراجع (Ctrl+Z)">↶</button>
-        <button id="dReset" class="icon forItem" title="ألغِ القرار وأعده مقترحًا">↺</button>
-        <button id="dDelete" class="icon danger hidden forItem" title="حذف هذا البند المضاف">🗑</button>
-        <span class="spacer"></span>
-        <button id="bTr" class="hidden" title="ليظهر الكلام تحت الصوت في هذا الجزء">فرّغ ما يظهر</button>
-        <button id="bCut" class="ghost forItem" title="اسمع ما بين الحدّين فقط (G)">المقطع <kbd>G</kbd></button>
-        <button id="loop" class="icon forCut" aria-pressed="false" title="تكرار الوصلة (R)"></button>
-        <button id="bSpeed" class="ghost speedBtn" title="سرعة السماع. انقر للتغيير، أو 4 و5">1×</button>
-        <span class="dropdown">
-          <button id="bOpts" class="icon" title="خيارات السماع">♪</button>
-          <span id="optsPop" class="pop hidden">
-            <label class="chk">قبل الوصلة وبعدها <select id="context"><option value="2">ثانيتان</option><option value="4" selected>٤ ثوانٍ</option><option value="8">٨ ثوانٍ</option></select></label>
-            <label class="chk"><input type="checkbox" id="replay" checked> اسمع الوصلة بعد كل قرار أو تعديل</label>
-            <label class="chk"><input type="checkbox" id="autoSeam"> اسمعها أيضًا كلما فتحت مقترحًا</label>
-            <button id="bEdges" class="forItem">استمع لطرفي المقطع فقط</button>
-            <label class="chk"><input type="checkbox" id="skipPauses"> اختصر السكتات الطويلة</label>
-            <span class="popHint">للسماع فقط، ولا يغيّر الملف النهائي.</span>
-          </span>
-        </span>
-        <span class="waveTools">
-          <button id="bSnap" class="icon sm forItem" title="ألصق الحدّين بأقرب سكتة (B)">⌇</button>
-          <button id="zOut" class="icon sm" title="تبعيد (عجلة الفأرة)">−</button>
-          <button id="zIn" class="icon sm" title="تقريب (عجلة الفأرة)">+</button>
-          <button id="zAll" class="icon sm" title="أظهر البند كاملًا">⤢</button>
-        </span>
-      </div>
+      <div id="joinNote" class="note"></div>
+      <div id="join" class="join"></div>
     </div>
+    <!-- what can be done with a range that is marked on the wave or in the text -->
+    <div id="selection" class="hidden"><bdi id="selTime"></bdi><button id="selCut">✂ قص <kbd>1</kbd></button><button id="selBen">فائدة <kbd>2</kbd></button><button id="selPlay">▶ اسمعه <kbd>G</kbd></button><button id="selFit" title="ليبدأ البند المفتوح وينتهي مع ما حددته">اجعله مدى البند</button><button id="selEdit">تفاصيل…</button><button id="selCancel" class="ghost" title="إلغاء (Esc)">✕</button></div>
   </section>
 </main>
+<div id="deck" class="ready">
+  <button id="bPlay" class="play" title="تشغيل / إيقاف (مسافة)">▶</button>
+  <bdi id="clock">0:00.0</bdi>
+  <button id="bSeam" title="اسمع ما قبل القص وما بعده موصولين (F)">الوصلة <kbd>F</kbd></button>
+  <button id="bCut" title="اسمع ما بين الحدّين فقط (G)">المقطع <kbd>G</kbd></button>
+  <span id="ab" class="ab" role="group" aria-label="ما تسمعه" title="بدّل بين التسجيل بعد القص والتسجيل الأصلي، حتى أثناء السماع (T)"><button data-v="after" aria-pressed="true">بعد القص</button><button data-v="before" aria-pressed="false">الأصل</button><kbd>T</kbd></span>
+  <button id="bSpeed" class="ghost speedBtn" title="سرعة السماع. انقر للتغيير، أو 4 و5">1×</button>
+  <span class="dropdown">
+    <button id="bOpts" class="icon" title="خيارات السماع">♪</button>
+    <span id="optsPop" class="pop hidden">
+      <button id="loop" class="forCut" aria-pressed="false">كرّر الوصلة <kbd>R</kbd></button>
+      <button id="bEdges" class="forItem">استمع لطرفي المقطع فقط</button>
+      <label class="chk">قبل الوصلة وبعدها <select id="context"><option value="2">ثانيتان</option><option value="4" selected>٤ ثوانٍ</option><option value="8">٨ ثوانٍ</option></select></label>
+      <label class="chk"><input type="checkbox" id="replay" checked> اسمع الوصلة بعد كل قرار أو تعديل</label>
+      <label class="chk"><input type="checkbox" id="autoSeam"> اسمعها أيضًا كلما فتحت مقترحًا</label>
+      <label class="chk"><input type="checkbox" id="skipPauses"> اختصر السكتات الطويلة</label>
+      <span class="popHint">للسماع فقط، ولا يغيّر الملف النهائي.</span>
+    </span>
+  </span>
+  <button id="bFocus" aria-pressed="false" title="وضع التركيز: التسجيل والنص والأزرار وحدها، بملء الشاشة (Shift+F)"><span class="enter">تركيز</span><span class="leave">خروج</span></button>
+  <span id="focusInfo"></span>
+  <span id="playingMode" role="status"></span>
+  <span class="spacer"></span>
+  <button id="dDelete" class="icon danger hidden forItem" title="حذف هذا البند المضاف">🗑</button>
+  <button id="dReset" class="icon forItem" title="ألغِ القرار وأعده مقترحًا">↺</button>
+  <span class="steps2" dir="ltr"><button id="dUndo" class="icon" title="تراجع (Ctrl+Z)">↶</button><button id="dRedo" class="icon" title="إعادة ما تراجعت عنه (Ctrl+Shift+Z أو Ctrl+Y)">↷</button></span>
+  <span class="steps2"><button id="prevItem" class="icon" title="البند السابق (W)"></button><button id="nextItem" class="icon" title="البند التالي (S)"></button></span>
+  <!-- always in the order of the keys 1 2 3; the one that fits the item is filled -->
+  <div class="decide forItem">
+    <button id="dSortCut" class="notCut" title="1">قص <kbd>1</kbd></button>
+    <button id="dApprove" class="ok forSorted" title="Enter">✓ يُقص</button>
+    <button id="dSortBen" class="notBen" title="2">فائدة <kbd>2</kbd></button>
+    <button id="dKeep" class="forCut" title="3 / K">أبقِه <kbd>3</kbd></button>
+  </div>
+</div>
 </div>
 
 <div id="menu" class="menu hidden">
@@ -193,13 +204,16 @@
     <tr><td><kbd>Z</kbd> <kbd>X</kbd> <kbd>C</kbd> <kbd>V</kbd></td><td>تحريك الطرف كلمة (مع Shift: عُشر ثانية)</td></tr>
     <tr><td><kbd>A</kbd> / <kbd>D</kbd></td><td>تحريك المؤشر ثانية (مع Shift: ٥ ثوانٍ)</td></tr>
     <tr><td><kbd>Ctrl+Z</kbd></td><td>تراجع</td></tr>
+    <tr><td><kbd>Ctrl+Shift+Z</kbd> / <kbd>Ctrl+Y</kbd></td><td>إعادة ما تراجعت عنه</td></tr>
     <tr><td><kbd>N</kbd></td><td>قص جديد</td></tr>
+    <tr><td><kbd>Shift+F</kbd></td><td>وضع التركيز: التسجيل والنص والأزرار وحدها، بملء الشاشة. و Esc يخرج منه أيضًا</td></tr>
     <tr><td><kbd>↑ ↓ ← →</kbd> <kbd>Enter</kbd> <kbd>K</kbd> <kbd>P</kbd> <kbd>L</kbd> <kbd>[ ]</kbd></td><td>مفاتيح الجهة اليمنى تعمل كما كانت</td></tr>
-    <tr><td>سحب المقبض الملوّن</td><td>تعديل البداية أو النهاية</td></tr>
-    <tr><td>سحب على الموجة</td><td>تحديد مقطع جديد</td></tr>
+    <tr><td>سحب على الموجة أو على الكلام</td><td>تحديد مقطع جديد</td></tr>
+    <tr><td><kbd>Ctrl+C</kbd></td><td>نسخ الكلام المحدد</td></tr>
+    <tr><td>سحب طرف المقطع</td><td>توسيع المقطع أو تضييقه، على الموجة أو في النص. يلتصق بحد الكلمة، ومع Shift يتحرك على الموجة بحرّية</td></tr>
     <tr><td>نقرة على كلمة</td><td>تشغيل منها (Shift: يبدأ القص قبلها · Ctrl: ينتهي بعدها)</td></tr>
     <tr><td>عجلة الفأرة</td><td>تقريب وتبعيد · مع Shift: تحريك</td></tr>
-    <tr><td>سحب الحواف الفاصلة</td><td>تغيير حجم شريط التسجيل والموجة والقائمة (نقرتان: الحجم التلقائي)</td></tr>
+    <tr><td>سحب الحواف الفاصلة</td><td>تغيير حجم شريط التسجيل والموجة والنص والقائمة (نقرتان: الحجم التلقائي)</td></tr>
     <tr><td>سحب شريط الوقت</td><td>تحريك الموجة</td></tr>
   </table>
   <div class="row"><button class="primary" data-close>حسنًا</button></div>

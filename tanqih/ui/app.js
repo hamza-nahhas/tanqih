@@ -17,7 +17,7 @@ function dur(t) {
 }
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const STATUS = { approved: T('سيُقص'), proposed: T('مقترح'), pending: T('يحتاج قرارك'), kept: T('لا يُقص') };
-const CONF = { high: T('ثقة عالية'), medium: T('ثقة متوسطة'), low: T('ثقة منخفضة'), none: T('غير محدد') };
+const CONF = { high: T('ثقة عالية'), medium: T('ثقة متوسطة'), low: T('ثقة منخفضة') };
 function toast(msg, err = false, ms = 2600) {
   const t = $('#toast'); t.textContent = msg; t.className = 'toast' + (err ? ' err' : '');
   clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.add('hidden'), ms);
@@ -96,7 +96,7 @@ function renderTabs() {
   for (const i of S.items) n[kindOf(i)]++;
   $('#tabs').innerHTML = KINDS_SHOWN.filter(([k]) => k !== '' || n[''])
     .map(([k, t, c]) => `<button class="chip" data-k="${k}" aria-pressed="${S.show[k]}" style="--c:var(--${c})">${t} <b>${n[k]}</b></button>`).join('') +
-    H`<button class="chip" data-k="sounds" aria-pressed="${S.sounds}" style="--c:#ff6b9a">أصوات وسكتات</button>`;
+    H`<button class="chip" data-k="sounds" aria-pressed="${S.sounds}" style="--c:#ff6b9a" title="أصوات وسكتات طويلة خارج البنود">أصوات</button>`;
   $('#openOnly').setAttribute('aria-pressed', String(S.filter === 'open'));
 }
 // Sort the current item. When its new kind is hidden, go on to the next one that is shown.
@@ -141,6 +141,7 @@ window.addEventListener('hashchange', () => route().catch(e => {
 }));
 
 function setView(v) {
+  if (v !== 'file') focusMode(false);
   document.body.dataset.view = v;
   $('#home').classList.toggle('hidden', v !== 'home');
   $('#fileView').classList.toggle('hidden', v !== 'file');
@@ -280,6 +281,7 @@ async function openFile(id) {
 function renderEmpty() {
   const e = $('#empty');
   $('#fileView').classList.toggle('unready', !S.state);
+  if (!S.state) focusMode(false);
   $('#panel').classList.toggle('hidden', !S.cur); e.classList.toggle('hidden', !!S.cur);
   if (S.cur) return;
   $('#fileView').dataset.kind = 'place';
@@ -287,7 +289,7 @@ function renderEmpty() {
   const job = JOBS[S.fid];
   if (job && !job.done && !S.state) { e.innerHTML = T('يجري العمل على هذا الملف الآن… تابع التقدم في الشريط العلوي.'); return; }
   if (S.state) {
-    e.innerHTML = S.items.length ? T('انقر أي موضع في التسجيل لتسمعه، أو اسحب على الموجة لتحدد مقطعًا، أو اختر بندًا من القائمة.')
+    e.innerHTML = S.items.length ? T('انقر أي موضع في التسجيل لتسمعه، أو اسحب على الموجة أو على الكلام لتحدد مقطعًا، أو اختر بندًا من القائمة.')
       : H('لا بنود بعد. <button id="eList" class="primary">أضف قائمة الأوقات</button><div class="hint">أو انقر أي موضع في التسجيل، واسحب على الموجة لتضيف قصًّا بنفسك.</div>');
   } else {
     e.innerHTML = H`<div class="emptyCard"><h3>هذا الملف لم يُجهّز بعد</h3>
@@ -321,6 +323,7 @@ function setTranscript(tr) {
   S.transcript = tr || { windows: [], words: [] };
   S.words = [...(S.transcript.words || [])].sort((a, b) => a.s - b.s);
   S.norms = S.words.map(w => norm(w.w));
+  text = null;
   findHits();
 }
 // The search looks in the items and in the words that were said.
@@ -384,10 +387,12 @@ function markRow() {
   if (y < ol.scrollTop + 30 || y + li.offsetHeight > ol.scrollTop + h - 30) ol.scrollTop = y - h / 2 + 18;
 }
 function renderStats() {
+  historyButtons();
   if (!S.state) { $('#stats').innerHTML = ''; return; }
   const removed = mergedCuts(S.items.filter(isCut)).reduce((a, [x, y]) => a + y - x, 0);
   const done = S.items.filter(i => !isOpen(i)).length;
-  $('#stats').innerHTML = H`<span>حُسم <b>${done}</b> من <b>${S.items.length}</b></span><span>يُحذف <bdi>${fmt(removed)}</bdi></span><span>يبقى <bdi>${fmt(total() - removed)}</bdi></span>`;
+  $('#stats').innerHTML = H`<span>حُسم <b>${done}</b> من <b>${S.items.length}</b></span><span>يُحذف <bdi>${fmt(removed)}</bdi></span>`;
+  $('#stats').title = T`يبقى ${fmt(total() - removed)}`;
 }
 const mergedCuts = items => mergedRanges(items.map(i => [i.start, i.end]));
 function mergedRanges(ranges) {
@@ -481,7 +486,6 @@ function selectItem(it, play = false) {
   if (!S.show[kindOf(it)]) showKind(kindOf(it));
   if (isOpen(it)) localSet('item.' + S.fid, it.id);
   $('#menu').classList.add('hidden');
-  $('#iReason').classList.remove('expanded');
   S.playhead = Math.max(0, it.start - 3);
   frameItem(it);
   renderEmpty(); renderHead(); markRow(); draw();
@@ -500,16 +504,20 @@ function draw() { drawMap(); drawWave(); }
 
 function renderHead() {
   $('#fileView').dataset.kind = S.cur ? kindOf(S.cur) || 'none' : 'place';
-  const it = S.cur; if (!it) return;
-  $('#iLabel').textContent = nameOf(it) || T('(بدون وصف)');
-  $('#iLabel').title = it.n ? T`بند ${it.n}` : T('بند مضاف');
-  const cats = CFG.categories.includes(it.category) || !it.category ? CFG.categories : [it.category, ...CFG.categories];
+  const it = S.cur; if (!it) { text = null; return; }
+  const k = kindOf(it), name = nameOf(it);
+  if (naming && naming !== it.id) endNaming(false);
+  $('#iDot').style.background = itemColor(it);
+  $('#iNum').textContent = (it.n ? T`بند ${it.n}` : T('بند')) + ' ·';
+  $('#iLabel').textContent = name || T('(بدون وصف)');
+  $('#iLabel').title = (name ? name + '\n' : '') + (k === 'benefit' ? T('انقر لتعديل الاسم. يُكتب في فهرس الفوائد عند التصدير.') : T('انقر لتعديل الاسم'));
+  // A benefit is made and unmade with 1 and 2 only, so that a category never decides whether something is cut.
+  const cats = (CFG.categories.includes(it.category) || !it.category ? CFG.categories : [it.category, ...CFG.categories]).filter(c => c !== BENEFIT || c === it.category);
+  $('#iCat').classList.toggle('hidden', k === 'benefit');
   $('#iCat').innerHTML = cats.map(c => `<option value="${escapeHtml(c)}"${c === it.category ? ' selected' : ''}>${escapeHtml(say(c))}</option>`).join('');
-  $('#iConf').textContent = CONF[it.confidence] || ''; $('#iConf').className = 'conf ' + (it.confidence || '');
-  const k = kindOf(it);
-  $('#iStatus').textContent = statusText(it);
+  $('#iStatus').textContent = (k === 'benefit' ? T('فائدة') + ' · ' : '') + statusText(it);
   $('#iStatus').className = 'status ' + (k === '' ? 'pending' : k === 'benefit' ? (it.status === 'kept' ? 'approved' : 'pending') : it.status);
-  $$('#iKind button').forEach(b => b.classList.toggle('on', b.dataset.k === k));
+  $('#dReset').classList.toggle('hidden', isOpen(it));
   $('#dApprove').innerHTML = icon(k === 'benefit' ? 'benefit' : 'cut') + (k === 'benefit' ? T('تحديد الفائدة') : T('اعتماد القص')) + ` <kbd>${k === 'benefit' ? 2 : 1}</kbd>`;
   $('#dApprove').title = k === 'benefit' ? T('2 / Enter: حُدد مدى الفائدة. لا تُقص، وتُكتب في ملف الفوائد عند التصدير.') : '1 / Enter';
   const raw = it.raw || {};
@@ -517,17 +525,34 @@ function renderHead() {
     (raw.time_ref === 'remaining' ? H(' (وقت متبقٍّ، حُوّل إلى <span class="ltr">') + fmt(it.approx[0]) + (it.point ? '' : ' – ' + fmt(it.approx[1])) + '</span>)' : '') : it.source === 'ai' ? T('اقترحه المساعد') : T('أضيف يدويًا');
   $('#iMeta').innerHTML = listTxt +
     (it.events && it.events.length ? T(' · سُمع: ') + it.events.map(e => `${escapeHtml(say(e.kind))} <span class="ltr">${fmt(e.start)}</span>`).join(T('، ')) : '') +
-    (it.orphan ? H(' · <b class="errc">حُذف من القائمة</b>') : '') + (it.proposed_by === 'ai' || it.proposed_by === 'agent' ? T(' · حدّده ') + escapeHtml(it.proposed_name || T('المساعد')) : it.proposed_by === 'auto' ? T(' · اقتراح آلي') : '');
+    (it.orphan ? H(' · <b class="errc">حُذف من القائمة</b>') : '') + (it.proposed_by === 'ai' || it.proposed_by === 'agent' ? T(' · حدّده ') + escapeHtml(it.proposed_name || T('المساعد')) : it.proposed_by === 'auto' ? T(' · اقتراح آلي') : '') +
+    (CONF[it.confidence] && !it.placed ? ' · ' + CONF[it.confidence] : '');      // how sure of the edges, until the user sets them
   $('#iMeta').title = $('#iMeta').textContent;
-  const r = $('#iReason');
-  r.textContent = (k === 'benefit' ? (it.status === 'kept' ? '' : T('حدّد بداية الفائدة ونهايتها ثم «تحديد الفائدة». الفائدة لا تُقص. '))
-    : it.action === 'decide' && it.status === 'pending' ? T('يحتاج قرارك: ') : '') + reasonOf(it);
-  r.classList.toggle('needsYou', k !== 'cut' || it.action === 'decide');
-  $('#reasonMore').textContent = r.classList.contains('expanded') ? T('اختصار') : T('المزيد');
-  $('#reasonMore').classList.toggle('hidden', !r.classList.contains('expanded') && r.scrollHeight <= r.clientHeight + 2);
-  if (document.activeElement !== $('#iNote')) $('#iNote').value = it.note || '';
+  $('#iReason').textContent = reasonOf(it);
+  $('#why').textContent = reasonOf(it) ? T('لماذا هنا؟') : T('التفاصيل');
+  if (document.activeElement !== $('#iNote')) { $('#iNote').value = $('#iNote').title = it.note || ''; showNote(!!it.note); }
   renderEdges(); renderJoin();
   $('#dDelete').classList.toggle('hidden', it.source !== 'manual');
+}
+function showNote(on) { $('#iNote').classList.toggle('hidden', !on); $('#addNote').classList.toggle('hidden', on); }
+// The name is edited in its place: Enter or a click elsewhere keeps it, Esc leaves it as it was.
+let naming = null;                 // the id of the item whose name is being written
+function startNaming() {
+  const it = S.cur; if (!it) return;
+  naming = it.id;
+  $('#iName').value = nameOf(it);
+  $('.itemName').classList.add('editing'); $('#iName').classList.remove('hidden');
+  $('#iName').focus(); $('#iName').select();
+}
+function endNaming(save) {
+  const it = S.items.find(i => i.id === naming), name = $('#iName').value.trim();
+  naming = null;
+  $('.itemName').classList.remove('editing'); $('#iName').classList.add('hidden');
+  if (!save || !it || !name || name === nameOf(it)) return;
+  snap(); it.label = name; it.edited = true;
+  // Only its own row changes: a list that is built again would lose the click that ended the writing.
+  if (it._li) it._li.querySelector('.l').textContent = name;
+  renderHead(); historyButtons(); scheduleSave();
 }
 function renderEdges() {
   const it = S.cur; if (!it) return;
@@ -550,54 +575,267 @@ function joinRange(it) {
   const cuts = mergedCuts(S.items.filter(i => i === it || isCut(i)));
   return { cuts, range: cuts.find(([a, b]) => a <= it.start && b >= it.end) || [it.start, it.end] };
 }
-function renderJoin() {
-  const it = S.cur, box = $('#join'); if (!it) return;
-  const cut = kindOf(it) === 'cut';
-  const { cuts, range: [start, end] } = cut ? joinRange(it) : { cuts: [], range: [it.start, it.end] };
-  const kept = w => !cuts.some(([a, b]) => wordMid(w) >= a && wordMid(w) <= b);
-  const D = total(), pre = [], post = [], inside = [];
-  for (let i = wordAt(start) + 1; i >= 0 && pre.length < 15; i--) {
-    const w = S.words[i]; if (!w || wordMid(w) >= start) continue;
-    if (w.e < start - 40) break;
-    if (kept(w)) pre.unshift(w);
+// The same words before and after the join (as in tanqih/seamcheck.py): the reader said the sentence again.
+function repeated(pre, post) {
+  const bare = i => norm(S.words[i].w).replace(/^[وف](?=.{3})/, '');
+  const a = pre.map(bare), b = post.map(bare);
+  let best = 0, bi = 0, bk = 0;
+  for (let i = Math.max(0, a.length - 15); i < a.length; i++) for (let k = 0; k <= 2; k++) {
+    let n = 0; while (a[i + n] && a[i + n] === b[k + n]) n++;
+    if (n > best) { best = n; bi = i; bk = k; }
   }
-  for (let i = Math.max(0, wordAt(start) - 1); i < S.words.length && post.length < 15; i++) {
-    const w = S.words[i]; if (wordMid(w) < start) continue;
-    if (w.s > end + 40) break;
-    if (wordMid(w) <= end) { inside.push(w); continue; }
-    if (kept(w)) post.push(w);
-  }
-  const same = new Set(); let first = null;
-  if (cut) {                       // the same words before and after the join (as in tanqih/seamcheck.py)
-    const bare = w => norm(w.w).replace(/^[وف](?=.{3})/, '');
-    const a = pre.map(bare), b = post.map(bare);
-    let best = 0, bi = 0, bk = 0;
-    for (let i = 0; i < a.length; i++) for (let k = 0; k <= 2; k++) {
-      let n = 0; while (a[i + n] && a[i + n] === b[k + n]) n++;
-      if (n > best) { best = n; bi = i; bk = k; }
-    }
-    if (best >= 3 && a.slice(bi, bi + best).join('').length >= 8) {
-      first = pre[bi];
-      for (let n = 0; n < best; n++) { same.add(pre[bi + n]); same.add(post[bk + n]); }
-    }
-  }
-  const text = ws => ws.map(w => `<span class="jw${same.has(w) ? ' rep' : ''}" data-s="${w.s}">${escapeHtml(w.w)}</span>`).join(' ');
-  const short = inside.length > 11 ? text(inside.slice(0, 5)) + ' … ' + text(inside.slice(-5)) : text(inside);
-  const near = [[Math.max(0, start - 6), start], [end, Math.min(D, end + 6)]];
-  const missing = near.some(([a, b]) => b - a > .5 && transcribed(a, b) < (b - a) * .6);
-  const middle = cut && S.after ? `<span class="scissors" dir="${document.dir}">${icon('cut')} ${dur(end - start)}</span>`
-    : `<span class="inside ${cut ? 'gone' : kindOf(it) || 'unsorted'}">${short || dur(end - start)}</span>`;
-  const n = same.size ? 15 : 8;
-  box.innerHTML = `<div class="line" dir="auto">${pre.length ? '… ' : ''}${text(pre.slice(-n))} ${middle} ${text(post.slice(0, n))}${post.length ? ' …' : ''}</div>` +
-    (first ? H('<div class="note warn">كلام مكرر بعد القص. <button class="sm" data-a="first">ابدأ القص من القراءة الأولى</button></div>') : '') +
-    (missing ? H('<div class="note">الكلام هنا غير مفرّغ. <button class="sm" data-a="transcribe">فرّغ ما حول هذا الموضع</button></div>') : '');
-  const fix = box.querySelector('[data-a=first]');
-  if (fix) fix.onclick = () => setEdge('start', gapBefore(S.words.indexOf(first)));
-  const tr = box.querySelector('[data-a=transcribe]');
-  if (tr) tr.onclick = () => startJob('transcribe', it.end - it.start > 300
-    ? { from: Math.max(0, it.start - 60), to: Math.min(D, it.start + 60) } : { from: Math.max(0, it.start - 60), to: Math.min(D, it.end + 60) });
+  if (best < 3 || a.slice(bi, bi + best).join('').length < 8) return [];
+  return [...pre.slice(bi, bi + best), ...post.slice(bk, bk + best)];
 }
-$('#join').onclick = e => { const w = e.target.closest('.jw'); if (w) playFrom(+w.dataset.s - .05); };
+
+/* ---------- the text under the wave ---------- */
+// `text` is what is on the page: words by their number, a hidden middle { from, to }, or another cut { cut: [a, b] }.
+// It shows the words around the open item, and turns to the words around the cursor when that is somewhere else.
+let text = null, textAt = null, textNow = null;
+const pen = document.createElement('canvas').getContext('2d'), inks = new Map();
+function ink(i) {                  // the width of a word in the text, with the space after it
+  const w = S.words[i].w; let m = inks.get(w);
+  if (m == null) { pen.font = `20px ${getComputedStyle(document.body).fontFamily}`; inks.set(w, m = pen.measureText(w).width + 8.6); }
+  return m;
+}
+const textRoom = () => ($('#about').clientWidth - 32) * .94 * textLines;
+function wordsIn(a, b) {           // the numbers of the words whose middle lies in a..b: from, to (without `to`)
+  let i = Math.max(0, wordAt(a) - 1), j = Math.max(0, wordAt(b) - 1);
+  while (i < S.words.length && wordMid(S.words[i]) < a) i++;
+  while (j < S.words.length && wordMid(S.words[j]) <= b) j++;
+  return [i, Math.max(i, j)];
+}
+const sum = (i, j) => { let n = 0; for (; i < j; i++) n += ink(i); return n; };
+const range = (i, j) => Array.from({ length: Math.max(0, j - i) }, (_, k) => i + k);
+function itemText(it, open) {
+  const cut = kindOf(it) === 'cut', others = cut ? mergedCuts(S.items.filter(o => o !== it && isCut(o))) : [];
+  const [start, end] = cut ? joinRange(it).range : [it.start, it.end], [from, to] = wordsIn(it.start, it.end);
+  const near = { pre: [], post: [] };       // the kept words next to the join, whether they fit or not
+  const walk = (i, way, side, room, least = -1) => {
+    const out = []; let last = null;
+    for (; i >= 0 && i < S.words.length; i += way) {
+      const w = S.words[i], c = wordMid(w), hole = others.find(([a, b]) => c >= a && c <= b);
+      if (way < 0 ? w.e < start - 40 : w.s > end + 40) break;
+      if (hole) { if (hole !== last && room > 0) { out.push({ cut: hole }); room -= 75; last = hole; } continue; }
+      if (near[side].length < 22) near[side].push(i);
+      if ((room -= ink(i)) < 0 && !(least >= 0 && i >= least)) { if (near[side].length >= 22) break; continue; }
+      out.push(i);
+    }
+    return out;
+  };
+  walk(from - 1, -1, 'pre', 0); walk(to, 1, 'post', 0);
+  const rep = cut ? repeated([...near.pre].reverse(), near.post) : [];
+  let room = textRoom(), inside = range(from, to);
+  const all = sum(from, to);
+  if (!open && all > room * .5) {           // how a long item begins and how it ends
+    let a = from, b = to, n = room * .21; while (n > 0) n -= ink(a++);
+    n = room * .21; while (n > 0) n -= ink(--b);
+    if (b - a > 3) { inside = [...range(from, a), { from: a, to: b }, ...range(b, to)]; room -= sum(from, a) + sum(b, to) + 130; } else room -= all;
+  } else room -= open ? 0 : all;
+  if (open) room *= .6;
+  if (!inside.length) room -= 90;
+  const before = walk(from - 1, -1, 'pre', room / 2, rep.length ? rep[0] : -1).reverse();
+  const used = before.reduce((n, t) => n + (t.cut ? 75 : ink(t)), 0);
+  const after = walk(to, 1, 'post', room - used);
+  return { it, open, toks: [...before, ...inside, ...after], rep, first: rep[0], before: before.length, after: after.length };
+}
+const FAR = 20;                    // seconds without a word: that is no longer one page
+const wordless = t => { const i = wordAt(t), p = S.words[i - 1], n = S.words[i]; return !(p && p.e > t - FAR) && !(n && n.s < t + FAR); };
+function pageText(t, onwards) {
+  if (wordless(t)) return { page: true, toks: [] };
+  let i = wordAt(t); if (!S.words[i] || S.words[i].s >= t + FAR) i--;
+  let a = i, room = textRoom() - 80;
+  const back = onwards ? 60 : room * .35;
+  for (let n = back; a > 0 && (n -= ink(a - 1)) > 0 && S.words[a - 1].e > S.words[a].s - FAR;) a--;
+  let b = a;
+  while (b < S.words.length && (room -= ink(b)) > 0 && (b === a || S.words[b].s < S.words[b - 1].e + FAR)) b++;
+  return { page: true, toks: range(a, b) };
+}
+function covers(page, t) {
+  if (!page) return false;
+  const i = wordAt(t), has = page.has ||= new Set(page.toks.filter(x => typeof x === 'number'));
+  if (has.has(i)) return true;
+  if (!page.toks.length) return wordless(t);
+  return !wordless(t) && has.has(i - 1) && (!S.words[i] || S.words[i].s > t + 1);      // a silence after the last word
+}
+function renderJoin() {
+  const it = S.cur; if (!it) return;
+  text = itemText(it, !!(text && text.open && text.it === it)); text.own = text;
+  textAt = S.playhead;
+  const missing = [[Math.max(0, it.start - 6), it.start], [it.end, Math.min(total(), it.end + 6)]].some(([a, b]) => b - a > .5 && transcribed(a, b) < (b - a) * .6);
+  noteText(text.first != null ? H('<span class="warn">كلام مكرر بعد القص.</span> <button class="sm" data-a="first">ابدأ القص من القراءة الأولى</button>') : missing ? NOT_WRITTEN() : '');
+  paintText(true);
+}
+const NOT_WRITTEN = () => H('الكلام هنا غير مفرّغ. <button class="sm" data-a="transcribe">فرّغ ما حول هذا الموضع</button>');
+function noteText(html) { const note = $('#joinNote'); if (note._html !== html) note.innerHTML = note._html = html; }
+$('#joinNote').onclick = e => {
+  const b = e.target.closest('[data-a]'), it = S.cur, D = total(); if (!b) return;
+  if (b.dataset.a === 'first') return void setEdge('start', gapBefore(text.own.first));
+  const [a, z] = it && !text.page ? (it.end - it.start > 300 ? [it.start, it.start] : [it.start, it.end]) : [S.playhead, S.playhead];
+  startJob('transcribe', { from: Math.max(0, a - 60), to: Math.min(D, z + 60) });
+};
+// The page follows the cursor: called with every drawing, it does something only when the cursor has moved.
+function followText() {
+  if (!S.state || drag && drag.text) return;
+  const t = S.playhead, own = text && text.own;
+  if (!text || (own ? own.it : null) !== S.cur) {
+    if (S.cur) renderJoin(); else { text = pageText(t); showPage(t); }
+  } else if (t !== textAt) {
+    if (own && text !== own && covers(own, t)) renderJoin();
+    else if (!covers(text, t)) {
+      const last = text.page && text.toks.at(-1), i = wordAt(t);
+      text = { ...pageText(t, last != null && i > last && i <= last + 3), own }; showPage(t);
+    }
+  }
+  textAt = t; markNow();
+}
+function showPage(t) {
+  noteText(!text.toks.length && transcribed(Math.max(0, t - 2), t + 4) < 3 ? NOT_WRITTEN() : '');
+  paintText(true);
+}
+function markNow() {
+  let i = wordAt(S.playhead); const t = S.playhead, box = $('#join');
+  if (S.words[i - 1] && t < S.words[i - 1].e + 1 && !(S.words[i] && t >= S.words[i].s - .05)) i--;   // stays lit until the next one begins
+  const lit = run && S.words[i] && t >= S.words[i].s - .05 && t < S.words[i].e + 1;
+  if (lit && textNow && +textNow.dataset.i === i) return;
+  const now = lit ? box.querySelector(`[data-i="${i}"]`) : null;
+  if (now === textNow) return;
+  textNow?.classList.remove('now'); textNow = now;
+  if (!now) return;
+  now.classList.add('now');
+  if (box.scrollHeight > box.clientHeight + 2) {
+    const a = now.getBoundingClientRect(), b = box.getBoundingClientRect();
+    if (a.top < b.top || a.bottom > b.bottom) box.scrollTop += a.top - b.top - 40;
+  }
+}
+// Draw the words of `text` as they are now; `fit` drops the outermost ones that find no room on the page.
+function paintText(fit) {
+  const box = $('#join'), it = S.cur, { toks, page, rep = [] } = text;
+  const marks = page ? S.items.filter(i => i === it || S.show[kindOf(i)]) : it ? [it] : [];
+  const looks = o => kindOf(o) === 'cut' ? (o.status === 'kept' ? 'stays' : 'gone' + (S.after ? ' after' : '')) : kindOf(o) || 'unsorted';
+  const owner = c => it && c >= it.start && c <= it.end ? it : marks.find(o => o !== it && c >= o.start && c <= o.end) || null;
+  const [from, to] = it ? wordsIn(it.start, it.end) : [-1, -1], bar = edge => `<i class="h" data-edge="${edge}" title="${T('اسحب لتوسيع المقطع أو تضييقه')}"></i>`;
+  const empty = it && from === to ? `<span class="run ${looks(it)}"><span class="none">${bar('start')}${dur(it.end - it.start)}${bar('end')}</span></span> ` : '';
+  let html = '', open = null, put = !empty;
+  const turn = o => { if (o === open) return; if (open) html = html.trimEnd() + '</span> '; if (o) html += `<span class="run ${looks(o)}">`; open = o; };
+  for (const t of toks) {
+    if (t.cut) { turn(null); html += `<span class="chip2" dir="${document.dir}" title="${T('قص معتمد')}">${icon('cut')} ${dur(t.cut[1] - t.cut[0])}</span> `; continue; }
+    if (t.to) { turn(owner(wordMid(S.words[t.from]))); html += `<button data-a="open" dir="${document.dir}" title="${T('أظهر الكلام كله')}">… ${T`${t.to - t.from} كلمة`} …</button> `; continue; }
+    if (!put && t >= from) { turn(null); html += empty; put = true; }
+    turn(owner(wordMid(S.words[t])));
+    const near = !open && (page ? !it : t < from ? from - t <= 9 : t - to < 9);
+    html += `<span class="jw${rep.includes(t) ? ' rep' : ''}${near ? ' near' : ''}" data-i="${t}">${t === from && from < to ? bar('start') : ''}${escapeHtml(S.words[t].w)}${t === to - 1 && from < to ? bar('end') : ''}</span> `;
+  }
+  turn(null); if (!put) html += empty;
+  if (text.open) html += `<button data-a="close">${T('اختصار')}</button>`;
+  const words = toks.filter(t => typeof t === 'number');
+  if (page && words.length) html = `<bdi class="when">${fmt(S.words[words[0]].s)}</bdi>` + html;
+  box.dir = /[\u0590-\u08ff]/.test(words.slice(0, 60).map(i => S.words[i].w).join('')) || (!words.length && RTL) ? 'rtl' : 'ltr';
+  box.classList.toggle('open', !!text.open);
+  box.innerHTML = html; textNow = null; selShown = '';
+  if (!fit || text.open || !box.clientHeight) return;
+  if (box.scrollHeight > box.clientHeight + 6 && toks.length > 4) {
+    if (page || text.after > 4) { toks.pop(); text.after--; }
+    else if (text.before > 4 && !(toks[0] <= text.first)) { toks.shift(); text.before--; } else return;
+    text.has = null; paintText(true);
+  }
+}
+$('#join').onclick = e => {
+  const b = e.target.closest('button'), w = e.target.closest('.jw');
+  if (b) { text.open = b.dataset.a === 'open'; renderJoin(); draw(); return; }
+  if (!w || picked || e.target.closest('.h')) return;
+  const i = +w.dataset.i;
+  if (e.shiftKey && S.cur) return void setEdge('start', gapBefore(i));
+  if ((e.ctrlKey || e.metaKey) && S.cur) return void setEdge('end', gapAfter(i));
+  playFrom(S.words[i].s - .05);
+};
+// The words of a range that is marked, on the wave or here, are marked in the text too.
+let selShown = '';
+function markSelection() {
+  const key = S.sel ? S.sel.join() : ''; if (key === selShown) return;
+  selShown = key; let last = null;
+  for (const w of $$('#join .jw')) {
+    const c = wordMid(S.words[+w.dataset.i]), on = !!S.sel && c >= S.sel[0] && c <= S.sel[1];
+    w.classList.toggle('sel', on); w.classList.remove('selEnd'); if (on) last = w;
+  }
+  last?.classList.add('selEnd');
+}
+// Drag over the words to mark them, as on the wave; or pull an edge of the item over them.
+// The page keeps its words until the mouse is let go.
+let picked = false;                // the click that ends a marking is not a click on a word
+{
+  const box = $('#join');
+  let press = null;                // the mouse is down on the text, and has not moved yet
+  const inside = e => e.clientY - box.getBoundingClientRect().top + box.scrollTop;
+  const wordNear = (e, spots) => {
+    const y = inside(e); let best = null, far = Infinity;
+    for (const s of spots) {
+      const d = Math.abs(s.y - y) * 20 + Math.max(0, s.l - e.clientX, e.clientX - s.r);
+      if (d < far) { far = d; best = s.i; }
+    }
+    return best;
+  };
+  box.onpointerdown = e => {
+    picked = false; press = null;
+    if (e.button || drag || !S.state || e.target.closest('button')) return;
+    const h = S.cur && e.target.closest('.h');
+    const top = box.getBoundingClientRect().top - box.scrollTop;
+    const spots = $$('#join .jw').map(w => { const r = w.getBoundingClientRect(); return { i: +w.dataset.i, l: r.left, r: r.right, y: (r.top + r.bottom) / 2 - top }; });
+    if (S.sel) { S.sel = null; draw(); }
+    if (!h) { if (spots.length && !e.shiftKey && !e.ctrlKey && !e.metaKey) press = { x: e.clientX, y: e.clientY, spots, i: wordNear(e, spots) }; return; }
+    e.preventDefault(); box.setPointerCapture(e.pointerId);
+    drag = { text: true, edge: h.dataset.edge, x0: e.clientX, y0: e.clientY, moved: false, spots };
+  };
+  box.onpointermove = e => {
+    if (press) {
+      if (!(e.buttons & 1)) { press = null; return; }
+      if (wordNear(e, press.spots) === press.i && Math.hypot(e.clientX - press.x, e.clientY - press.y) < 12) return;
+      drag = { text: true, words: press.i, spots: press.spots }; press = null; picked = true;
+      box.setPointerCapture(e.pointerId);
+    }
+    if (!drag) { const w = e.target.closest('.jw'); if (pointAt(w ? +w.dataset.i : -1) && !run) drawWave(); return; }
+    if (!drag.text) return;
+    if (drag.words != null) {
+      const r = box.getBoundingClientRect();
+      if (e.clientY < r.top) box.scrollTop -= 12; else if (e.clientY > r.bottom) box.scrollTop += 12;     // the opened text
+      const i = wordNear(e, drag.spots), a = Math.min(i, drag.words), b = Math.max(i, drag.words);
+      S.sel = Object.assign([gapBefore(a), gapAfter(b)], { text: true });
+      draw(); return;
+    }
+    if (!drag.moved && Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < 4) return;
+    const it = S.cur, first = drag.edge === 'start', y = inside(e);
+    if (!drag.moved) { snap(); drag.moved = true; if (run) stop(); box.classList.add('pulling'); }
+    let best = null, far = Infinity;
+    for (const s of drag.spots) {
+      const x = (box.dir === 'rtl') === first ? s.r : s.l, d = Math.abs(s.y - y) * 20 + Math.abs(x - e.clientX);
+      if (d < far) { far = d; best = s.i; }
+    }
+    if (best == null) return;
+    const t = first ? gapBefore(best) : gapAfter(best);
+    if (it[drag.edge] === t || (first ? t > it.end - .05 : t < it.start + .05)) return;
+    it[drag.edge] = t;
+    renderEdges(); paintText(false); box.querySelector(`.h[data-edge=${drag.edge}]`)?.classList.add('on');
+    draw();
+  };
+  const done = heard => {
+    const d = drag; press = null; box.classList.remove('pulling'); if (!d || !d.text) return;
+    drag = null;
+    if (d.words != null) {
+      if (S.sel && (S.sel[0] < S.view[0] || S.sel[1] > S.view[1])) {      // the wave shows what is marked
+        const [a, b] = S.sel, span = Math.max(S.view[1] - S.view[0], (b - a) * 1.3);
+        setSpan((a + b - span) / 2, (a + b + span) / 2);
+      }
+      return draw();
+    }
+    if (!d.moved) return;
+    const it = S.cur; touch(it);
+    if (it[d.edge] < S.view[0] || it[d.edge] > S.view[1]) frameItem(it);
+    changed(); if (heard) replay();
+  };
+  box.onpointerleave = () => { if (!drag && pointAt(-1) && !run) drawWave(); };
+  box.onpointerup = () => done(true);
+  box.onpointercancel = () => done(false);
+}
 
 /* ---------- audio ---------- */
 function parseWav(buf) {
@@ -835,7 +1073,7 @@ function setAfter(on) {
   const t = currentPlayTime(), playing = run;
   S.after = on;
   $$('#ab button').forEach(b => b.setAttribute('aria-pressed', String((b.dataset.v === 'after') === on)));
-  if (S.cur) renderJoin();
+  if (S.cur) renderJoin(); else text = null;
   if (playing && playing.fixed && S.cur && t != null)
     playSegments(keptSegments(t, Math.min(total(), joinRange(S.cur).range[1] + +$('#context').value), cutsHeard()), { rate: 1, fixed: true, label: seamLabel() });
   else if (playing) playFrom(t ?? S.playhead, true);
@@ -885,44 +1123,66 @@ function playCut(edges = false) {
 const map = $('#map');
 const MAP_L = 56, MAP_R = 14;      // the row's time on the left, a margin on the right
 let mapH = 36, mapRoom = 200, mapBack = null;
-// The heights the reader chose by dragging; without a choice the strip takes what the rest leaves free.
-const WAVE = 200;
-const size = { map: +localGet('mapHeight') || 0, wave: +localGet('waveHeight') || 0 };
-function freeHeight() {            // for the strip and the wave together
-  return innerHeight - ['#top', '#stale', '#mapBar', '#mapGrip', '#waveGrip', '#deck'].reduce((n, s) => n + $(s).offsetHeight, 0) -
-    parseFloat(getComputedStyle($('#about')).minHeight);
+// The strip and the close view share the height between them, so that nothing is left empty: the reader moves
+// the border, or the wave takes what sounds need to be seen and the strip has the rest.
+const WAVE_MIN = 130;
+const LINE = 39;                   // height of a line of the text, as in style.css
+let focused = false;
+const sizeKey = name => (focused ? 'focus.' : '') + name;      // focus mode has sizes of its own
+let mapPick = +localGet('stripHeight') || 0, textPick = +localGet('textHeight') || 0, openPick = 0;
+let textLines = 3, textWide = 0;
+function freeHeight(about = $('#about').offsetHeight) {
+  return innerHeight - ['#top', '#stale', '#mapBar', '#mapGrip', '#textGrip', '#deck'].reduce((n, s) => n + $(s).offsetHeight, 0) -
+    about;
 }
+// The most the text can have: the strip and the wave keep what they need to be of use.
+const textMost = () => Math.max(LINE, freeHeight($('#about').offsetHeight - $('#join').offsetHeight) - WAVE_MIN - 48);
 function fitSizes() {
-  const free = freeHeight(), w = clamp(size.wave || WAVE, 120, Math.max(120, free - 48));
-  mapRoom = Math.max(48, Math.min(size.map || Infinity, free - w));
-  $('#editor').style.setProperty('--wave-height', w + 'px');
+  const about = $('#about'), usual = LINE * (parseInt(getComputedStyle(about).getPropertyValue('--lines')) || 3);
+  const most = textMost(), lines = Math.floor(most / LINE) * LINE;
+  const high = textPick ? Math.min(textPick, textPull ? most : lines) : usual;
+  about.style.setProperty('--text-h', high + 'px');
+  if (openPick) about.style.setProperty('--open-h', Math.min(openPick, most) + 'px'); else about.style.removeProperty('--open-h');
+  const n = Math.max(1, Math.floor(high / LINE)), wide = about.clientWidth;
+  if (n !== textLines || wide !== textWide) {      // other words fit now
+    textLines = n; textWide = wide;
+    if (!(drag && drag.text)) { if (S.cur) renderJoin(); else text = null; }
+  }
+  // More text takes from the wave first, and from the strip only when the wave has no more to give.
+  const free = freeHeight(parseFloat(getComputedStyle(about).minHeight) - high + usual);
+  mapRoom = Math.max(48, Math.min(mapPick || free - clamp(free * .4, WAVE_MIN, 260), freeHeight() - WAVE_MIN));
   draw();
 }
-function resizeTo(what, px) {      // when there is no room left, the other one gives way
-  const free = freeHeight(), other = what === 'map' ? 'wave' : 'map', min = { map: 48, wave: 120 };
-  size[what] = Math.round(clamp(px, min[what], Math.max(min[what], free - min[other])));
-  if (other === 'wave' && size.map + (size.wave || WAVE) > free) size.wave = Math.max(120, free - size.map);
+function pickMap(px) { mapPick = Math.round(clamp(px, 48, Math.max(48, freeHeight() - WAVE_MIN))); fitSizes(); }
+// The text follows the pointer while it is pulled, and settles on whole lines. Opened in full, it has a height of its own.
+let textPull = false;
+function pickText(px) {
+  px = Math.round(clamp(px, LINE, textMost()));
+  if ($('#join').classList.contains('open')) openPick = px; else textPick = px;
   fitSizes();
 }
-function keepSizes() { localSet('mapHeight', size.map); localSet('waveHeight', size.wave); }
-for (const [id, what, now] of [['#mapGrip', 'map', () => map.clientHeight], ['#waveGrip', 'wave', () => $('.waveBox').offsetHeight]]) {
-  const bar = $(id); let from = null;
-  bar.onpointerdown = e => { if (!e.button) { bar.setPointerCapture(e.pointerId); from = { y: e.clientY, h: now() }; } };
-  bar.onpointermove = e => { if (from && e.clientY !== from.y) resizeTo(what, from.h + e.clientY - from.y); };
-  bar.onlostpointercapture = () => { from = null; keepSizes(); bar.blur(); };   // the arrow keys go back to the items
-  bar.ondblclick = () => { size[what] = 0; fitSizes(); keepSizes(); };
+function settleText() { textPull = false; if (textPick) textPick = Math.max(1, Math.round(Math.min(textPick, textMost()) / LINE)) * LINE; fitSizes(); localSet(sizeKey('textHeight'), textPick); }
+// A border that is pulled up and down, moved with the arrow keys, and set back by a double click.
+function divider(bar, size, way, pick, keep, reset, step) {
+  let from = null;
+  bar.onpointerdown = e => { if (!e.button) { bar.setPointerCapture(e.pointerId); from = { y: e.clientY, h: size() }; } };
+  bar.onpointermove = e => { if (from && (from.moved || e.clientY !== from.y)) { from.moved = true; pick(from.h + (e.clientY - from.y) * way); } };
+  bar.onlostpointercapture = () => { if (from && from.moved) keep(); from = null; bar.blur(); };   // the arrow keys go back to the items
+  bar.ondblclick = () => { reset(); fitSizes(); keep(); };
   bar.onkeydown = e => {
     if (!['ArrowUp', 'ArrowDown'].includes(e.key)) return;
-    e.preventDefault(); resizeTo(what, now() + (e.key === 'ArrowDown' ? 16 : -16)); keepSizes();
+    e.preventDefault(); pick(size() + (e.key === 'ArrowDown' ? step : -step) * way); keep();
   };
 }
+divider($('#mapGrip'), () => map.clientHeight, 1, pickMap, () => localSet(sizeKey('stripHeight'), mapPick), () => { mapPick = 0; }, 16);
+divider($('#textGrip'), () => $('#join').clientHeight, -1, px => { textPull = true; pickText(px); }, settleText, () => { textPick = openPick = 0; }, LINE);
 function mapSize() {
   // Room for more rows first, then for taller ones.
   const W = map.clientWidth, D = total(), free = mapRoom;
   let n = clamp(Math.ceil(D / 1800), 2, 6);
-  while (n < 8 && D / (n + 1) >= 600 && (n + 1) * 46 <= free) n++;
+  while (n < 8 && D / (n + 1) >= 300 && (n + 1) * 52 <= free) n++;
   while (n > 1 && free / n < 24) n--;
-  mapH = clamp(Math.floor(free / n), 24, size.map ? 200 : 64);
+  mapH = clamp(Math.floor(free / n), 24, mapPick ? 200 : 76);
   return { W, n, w: W - MAP_L - MAP_R, per: total() / n };
 }
 function fitCanvas(c, W, H) {
@@ -968,8 +1228,9 @@ function drawMap() {
       fn(x0, r * mapH, Math.max(1, x1 - x0));
     }
   };
-  g.fillStyle = P.wave;
+  g.fillStyle = P.wave; g.globalAlpha = .5;
   for (const [a, b] of S.heard) each(a, b, (x, y, l) => g.fillRect(x, y + mapH - 3, l, 2));
+  g.globalAlpha = 1;
   for (const it of S.items) {
     if (!S.show[kindOf(it)]) continue;
     const col = itemColor(it);
@@ -979,9 +1240,10 @@ function drawMap() {
       if (it === S.cur) { g.strokeStyle = P.ovFrame; g.lineWidth = 1.5; g.strokeRect(x - 2, y + 1.5, l + 4, mapH - 4); }
     });
   }
-  if (S.sounds) {
-    for (const [a, b] of longPauses()) each(a, b, (x, y, l) => { g.fillStyle = P.rulerText; g.globalAlpha = .55; g.fillRect(x, y + mapH - 9, Math.max(3, l), 3); g.globalAlpha = 1; });
-    for (const ev of S.events || []) each((ev.start + ev.end) / 2, (ev.start + ev.end) / 2, (x, y) => {
+  if (S.sounds) {                  // only what no item covers: the rest is known already
+    const listed = t => S.items.some(i => t >= i.start - 1 && t <= i.end + 1);
+    for (const [a, b] of longPauses()) if (!listed((a + b) / 2)) each(a, b, (x, y, l) => { g.fillStyle = P.rulerText; g.globalAlpha = .55; g.fillRect(x, y + mapH - 9, Math.max(3, l), 3); g.globalAlpha = 1; });
+    for (const ev of S.events || []) if (!listed((ev.start + ev.end) / 2)) each((ev.start + ev.end) / 2, (ev.start + ev.end) / 2, (x, y) => {
       g.fillStyle = EVCOL[ev.kind] || P.pend; g.beginPath(); g.arc(x, y + mapH - 9, 3, 0, 7); g.fill();
     });
   }
@@ -1033,7 +1295,8 @@ map.addEventListener('pointerleave', () => $('#mapTip').classList.add('hidden'))
 /* ---------- the close view ---------- */
 const wave = $('#wave');
 let drag = null, hoverT = null;
-const RULER = 20, WORDS = 50, GRIP = 11;   // heights of the time scale and of the words; width of an edge grip
+const RULER = 26, GRIP = 11;       // height of the time scale; width of an edge grip
+let WORDS = 0;                     // height of the words: they show once each has room under its sound
 function x2t(x) { const [a, b] = S.view; return a + x / wave.clientWidth * (b - a); }
 function t2x(t) { const [a, b] = S.view; return (t - a) / (b - a) * wave.clientWidth; }
 function setSpan(a, b) {
@@ -1059,10 +1322,12 @@ const widths = new Map();
 function drawWave() {
   if (!S.analysis) return;
   $('#clock').textContent = fmt(S.playhead, 1);
-  placeSelection();
+  followText(); markSelection();
   const W = wave.clientWidth, H = wave.clientHeight; if (!W || !H) return;
   const g = fitCanvas(wave, W, H), D = total();
   const [v0, v1] = S.view, span = v1 - v0, pps = W / span, it = S.cur;
+  WORDS = pps < 95 ? 0 : 32;
+  placeSelection();
   const top = RULER, h = H - RULER - WORDS, mid = top + h / 2, foot = H - WORDS;
   g.fillStyle = P.ovBg; g.fillRect(0, 0, W, H);
   g.fillStyle = P.pause;
@@ -1095,7 +1360,7 @@ function drawWave() {
   g.textAlign = 'center'; g.font = '11px Consolas, monospace'; g.fillStyle = P.rulerText;
   const step = niceStep(span, W);
   for (let t = Math.ceil(Math.max(0, v0) / step) * step; t <= Math.min(v1, D); t += step) {
-    g.fillRect(t2x(t), top - 4, 1, 4); g.fillText(fmt(t, step < 1 ? 1 : 0), t2x(t), 12);
+    g.fillRect(t2x(t), top - 4, 1, 4); g.fillText(fmt(t, step < 1 ? 1 : 0), t2x(t), 15);
   }
   drawWords(g, W, foot, pps, seen);
   // the time the reviewer wrote
@@ -1132,6 +1397,11 @@ function drawWave() {
     g.fillStyle = P.selFill; g.fillRect(x0, top, x1 - x0, h);
     g.fillStyle = P.sel; g.fillRect(x0, top, 1.5, h); g.fillRect(x1 - 1.5, top, 1.5, h);
   }
+  if (pointed >= 0 && !drag && S.words[pointed]) {
+    const w = S.words[pointed], x = t2x(w.s), l = Math.max(3, (w.e - w.s) * pps);
+    g.fillStyle = P.now; g.globalAlpha = .22; g.fillRect(x, top, l, h); g.globalAlpha = 1;
+    g.fillRect(x, foot - 3, l, 3);
+  }
   if (hoverT != null && !drag) { g.fillStyle = P.hover; g.fillRect(t2x(hoverT), top, 1, h); }
   const px = t2x(S.playhead);
   if (px >= -6 && px <= W + 6) {
@@ -1141,45 +1411,63 @@ function drawWave() {
   const a = Math.max(0, v0), b = Math.min(D, v1);
   $('#bTr').classList.toggle('hidden', b - a > 900 || transcribed(a, b) > (b - a) * .9 || !!(JOBS[S.fid] && !JOBS[S.fid].done));
 }
-// Each word under its sound, on two lines so that neighbours do not collide.
+// Near enough, each word is a box as long as its sound: the gaps between the boxes are silence.
 let wordBoxes = [];
 function drawWords(g, W, foot, pps, seen) {
-  const [v0, v1] = S.view;
-  wordBoxes = [];
+  const [v0, v1] = S.view, it = S.cur;
+  wordBoxes = []; if (!WORDS) return;
   g.textAlign = 'center'; g.font = '12px "Segoe UI", Tahoma, sans-serif';
-  if (pps < 22) {
-    g.fillStyle = P.rulerText; g.fillText(T('قرّب بعجلة الفأرة لترى الكلمات تحت الصوت'), W / 2, foot + 30);
-    return;
-  }
   let at = Math.max(0, v0);        // the stretches that have no transcript yet
   for (const [a, b] of [...(S.transcript.windows || []), [total(), Infinity]].sort((p, q) => p[0] - q[0])) {
     if (a > at + .5 && at < v1) {
       const x0 = t2x(at), x1 = Math.min(W, t2x(Math.min(a, v1)));
       g.fillStyle = P.pause; g.fillRect(x0, foot, x1 - x0, WORDS);
-      if (x1 - x0 > 70) { g.fillStyle = P.rulerText; g.fillText(T('غير مفرّغ'), (Math.max(0, x0) + x1) / 2, foot + 30); }
+      if (x1 - x0 > 70) { g.fillStyle = P.rulerText; g.fillText(T('غير مفرّغ'), (Math.max(0, x0) + x1) / 2, foot + WORDS / 2 + 4); }
     }
     at = Math.max(at, b); if (at > v1) break;
   }
-  g.font = '14px "Segoe UI", "Geeza Pro", Tahoma, sans-serif';
-  const gone = seen.filter(i => kindOf(i) === 'cut' && i.status !== 'kept'), end = [-9, -9];
+  const font = n => `${n}px "Segoe UI", "Geeza Pro", Tahoma, sans-serif`;
+  const width = w => { let m = widths.get(w.w); if (m == null) { g.font = font(15); m = g.measureText(w.w).width; widths.set(w.w, m); } return m; };
   for (let i = wordAt(v0); i < S.words.length && S.words[i].s < v1; i++) {
-    const w = S.words[i], c = wordMid(w), x = t2x(c);
-    let m = widths.get(w.w); if (m == null) { m = g.measureText(w.w).width; widths.set(w.w, m); }
-    const line = x - m / 2 > end[i % 2] + 5 ? i % 2 : x - m / 2 > end[1 - i % 2] + 5 ? 1 - i % 2 : -1;
-    if (line < 0) continue;
-    end[line] = x + m / 2;
-    const y = foot + 19 + line * 22, now = S.playhead >= w.s && S.playhead <= w.e, cut = gone.some(o => c >= o.start && c <= o.end);
-    if (now) { g.fillStyle = P.now; g.beginPath(); g.roundRect(x - m / 2 - 4, y - 15, m + 8, 21, 4); g.fill(); }
-    g.fillStyle = now ? '#fff' : cut ? P.cutText : P.text;
-    g.fillText(w.w, x, y);
-    if (cut && !now) g.fillRect(x - m / 2, y - 4, m, 1);
-    wordBoxes.push({ i, a: x - m / 2 - 3, b: x + m / 2 + 3, line });
+    const w = S.words[i], p = S.words[i - 1], n = S.words[i + 1], c = wordMid(w), a = t2x(w.s) + 1, b = Math.max(a + 3, t2x(w.e) - 1);
+    const o = it && c >= it.start && c <= it.end ? it : seen.find(o => c >= o.start && c <= o.end), cut = o && kindOf(o) === 'cut' && o.status !== 'kept';
+    const lit = i === pointed || S.playhead >= w.s && S.playhead <= w.e;
+    g.fillStyle = lit ? P.now : cut ? P.cutText : o ? itemColor(o) : P.wave; g.globalAlpha = lit ? 1 : .17;
+    g.beginPath(); g.roundRect(a, foot + 4, b - a, WORDS - 8, 5); g.fill(); g.globalAlpha = 1;
+    wordBoxes.push({ i, a, b });
+    // The writing may use half of the silence on each side. What still finds no room is read by pointing at it.
+    const left = p ? Math.min(w.s, (p.e + w.s) / 2) : w.s - .2, right = n ? Math.max(w.e, (w.e + n.s) / 2) : w.e + .2;
+    const room = 2 * Math.min(c - left, right - c) * pps, m = width(w), size = Math.min(15, 15 * room / m);
+    if (size < 10.5) continue;
+    g.font = font(size); g.fillStyle = lit ? '#fff' : cut ? P.cutText : P.text;
+    g.fillText(w.w, (a + b) / 2, foot + WORDS / 2 + 5);
   }
 }
 function wordHit(x, y) {
-  const foot = wave.clientHeight - WORDS; if (y < foot) return -1;
-  const line = y < foot + 25 ? 0 : 1, box = wordBoxes.find(b => b.line === line && x >= b.a && x <= b.b);
+  if (!WORDS || y < wave.clientHeight - WORDS) return -1;
+  const box = wordBoxes.find(b => x >= b.a - 1 && x <= b.b + 1);
   return box ? box.i : -1;
+}
+function wordNearTime(t) {         // the word said at t, or the nearest one
+  const i = wordAt(t), a = S.words[i - 1], b = S.words[i];
+  return !b || a && t - a.e < b.s - t ? i - 1 : i;
+}
+// Pointing at the sound lights its word in the text, and pointing at a word lights its place on the wave.
+let pointed = -1, pointedAt = null;
+function pointAt(i) {
+  if (i === pointed && (!pointedAt || pointedAt.isConnected)) return false;
+  pointedAt?.classList.toggle('point', false);
+  pointed = i; pointedAt = i < 0 ? null : $(`#join .jw[data-i="${i}"]`);
+  pointedAt?.classList.add('point');
+  return true;
+}
+// While an edge is pulled it holds on to the nearest place between two words; with Shift it moves freely.
+function holdToWord(t) {
+  let best = t, far = 7 / wave.clientWidth * (S.view[1] - S.view[0]);
+  const k = wordAt(t);
+  for (let i = Math.max(0, k - 2); i < Math.min(S.words.length, k + 3); i++) for (const x of [gapBefore(i), gapAfter(i)])
+    if (Math.abs(x - t) < far) { best = x; far = Math.abs(x - t); }
+  return best;
 }
 function hitHandle(x, y) {
   const it = S.cur; if (!it || y < RULER || y > wave.clientHeight - WORDS) return null;
@@ -1195,7 +1483,7 @@ wave.addEventListener('pointerdown', e => {
   const [x, y] = wavePoint(e), edge = hitHandle(x, y);
   if (edge) drag = { edge, off: x - t2x(S.cur[edge]), x0: x, x, moved: false };
   else if (y <= RULER) drag = { pan: true, x0: x, v: [...S.view] };
-  else drag = { t: clamp(x2t(x), 0, total()), x0: x, x, y, moved: false };
+  else drag = { t: clamp(x2t(x), 0, total()), x0: x, x, y, moved: false, word: WORDS && S.words.length && y >= wave.clientHeight - WORDS ? wordNearTime(x2t(x)) : -1 };
   S.sel = null; placeSelection();
   if (!drag.pan) requestAnimationFrame(edgeScroll);
 });
@@ -1206,9 +1494,12 @@ function dragTo(x) {
   else if (drag.edge) {
     const it = S.cur;
     if (!drag.moved) { snap(); drag.moved = true; if (run) stop(); }
-    const t = clamp(+x2t(x - drag.off).toFixed(2), 0, total());
+    const to = x2t(x - drag.off), t = clamp(+(drag.free ? to : holdToWord(to)).toFixed(2), 0, total());
     if (drag.edge === 'start') it.start = Math.min(t, +(it.end - .05).toFixed(2)); else it.end = Math.max(t, +(it.start + .05).toFixed(2));
     renderEdges(); renderJoin(); showTip(t2x(it[drag.edge]), it[drag.edge]);
+  } else if (drag.word >= 0) {      // over the boxes: whole words, as in the text
+    const i = wordNearTime(clamp(x2t(x), 0, total()));
+    drag.moved = true; S.sel = [gapBefore(Math.min(i, drag.word)), gapAfter(Math.max(i, drag.word))];
   } else { drag.moved = true; const t = clamp(x2t(x), 0, total()); S.sel = [Math.min(t, drag.t), Math.max(t, drag.t)]; }
   draw();
 }
@@ -1222,17 +1513,19 @@ function edgeScroll() {
   }
   requestAnimationFrame(edgeScroll);
 }
-function showTip(x, t) {
-  const tip = $('#waveTip'); tip.textContent = fmt(t, 2); tip.classList.remove('hidden');
-  tip.style.left = clamp(x + 12, 2, wave.clientWidth - 80) + 'px';
+function showTip(x, t, word = '') {
+  const tip = $('#waveTip'); tip.innerHTML = `<bdi>${fmt(t, 2)}</bdi>${word ? ` <bdi class="said">${escapeHtml(word)}</bdi>` : ''}`; tip.classList.remove('hidden');
+  tip.style.left = clamp(x + 12, 2, wave.clientWidth - tip.offsetWidth - 4) + 'px';
 }
 wave.addEventListener('pointermove', e => {
   if (!S.analysis) return;
   const [x, y] = wavePoint(e);
-  if (drag) return dragTo(x);
+  if (drag) { drag.free = e.shiftKey; return dragTo(x); }
   hoverT = x2t(x);
   wave.style.cursor = y <= RULER ? 'grab' : hitHandle(x, y) ? 'ew-resize' : wordHit(x, y) >= 0 ? 'pointer' : 'text';
-  showTip(x, clamp(hoverT, 0, total()));
+  const i = wordAt(hoverT), w = S.words[i], said = w && hoverT >= w.s && y > RULER;
+  pointAt(said ? i : -1);
+  showTip(x, clamp(hoverT, 0, total()), said ? w.w : '');
   if (!run) drawWave();
 });
 wave.addEventListener('pointerup', e => {
@@ -1252,7 +1545,7 @@ wave.addEventListener('pointerup', e => {
 });
 wave.addEventListener('pointercancel', () => { const d = drag; drag = null; if (d && d.edge && d.moved) { touch(S.cur); changed(); } draw(); });
 wave.addEventListener('dblclick', e => { const [x, y] = wavePoint(e); if (y > RULER && wordHit(x, y) < 0) playFrom(x2t(x)); });
-wave.addEventListener('pointerleave', () => { if (drag) return; hoverT = null; $('#waveTip').classList.add('hidden'); drawWave(); });
+wave.addEventListener('pointerleave', () => { if (drag) return; hoverT = null; pointAt(-1); $('#waveTip').classList.add('hidden'); drawWave(); });
 wave.addEventListener('wheel', e => {
   e.preventDefault(); if (!S.analysis) return;
   const [a, b] = S.view, sideways = Math.abs(e.deltaX) > Math.abs(e.deltaY);
@@ -1278,12 +1571,46 @@ $('#menu').addEventListener('click', e => {
   if (b.dataset.a === 'new') openAdd(before, before + 5);
 });
 window.addEventListener('click', e => { if (!e.target.closest('#menu')) $('#menu').classList.add('hidden'); });
+// What can be done with a marked range: over the wave, or right above the words when they were marked in the text.
 function placeSelection() {
+  listenButtons();
   const bar = $('#selection'), show = !!S.sel && !drag;
   bar.classList.toggle('hidden', !show); if (!show) return;
-  $('#selTime').textContent = dur(S.sel[1] - S.sel[0]);
+  const [a, b] = S.sel, it = S.cur, box = $('.waveBox'), high = bar.offsetHeight;
+  $('#selTime').textContent = dur(b - a);
+  $('#selFit').classList.toggle('hidden', !it || it.end <= a || it.start >= b);
+  let x = t2x((a + b) / 2), y = box.offsetTop + box.offsetHeight - high - WORDS - 8;
+  const words = S.sel.text ? $$('#join .jw.sel') : [];
+  if (words.length) {
+    const from = $('#editor').getBoundingClientRect(), p = words[0].getBoundingClientRect(), q = words.at(-1).getBoundingClientRect();
+    x = (Math.abs(p.top - q.top) < 5 ? (Math.min(p.left, q.left) + Math.max(p.right, q.right)) / 2 : (p.left + p.right) / 2) - from.left;
+    y = Math.max($('#about').offsetTop, p.top - from.top) - high - 5;
+  }
   const half = bar.offsetWidth / 2 + 6;
-  bar.style.left = clamp(t2x((S.sel[0] + S.sel[1]) / 2), half, Math.max(half, wave.clientWidth - half)) + 'px';
+  bar.style.left = clamp(x, half, Math.max(half, $('#editor').clientWidth - half)) + 'px';
+  bar.style.top = y + 'px';
+}
+// The listening buttons keep their places; the one with nothing to play is faint and says why.
+let listenKey = '';
+function listenButtons() {
+  const kind = S.cur ? kindOf(S.cur) : null, part = !!(S.cur || S.sel), key = kind + '|' + part;
+  if (key === listenKey) return;
+  listenKey = key;
+  const set = (id, on, tip, why) => { const b = $(id); b.setAttribute('aria-disabled', String(!on)); b.title = on ? tip : why; };
+  set('#bSeam', kind === 'cut', T('اسمع ما قبل القص وما بعده موصولين (F)'), kind === null ? T('لا وصلة هنا: لم تفتح بندًا') : kind ? T('لا وصلة هنا: الفائدة تبقى في التسجيل') : T('لا وصلة هنا: اجعل البند قصًّا أولًا (1)'));
+  set('#bCut', part, T('اسمع ما بين الحدّين فقط (G)'), T('افتح بندًا أو حدّد كلامًا لتسمعه وحده'));
+}
+const hearJoin = () => $('#bSeam').getAttribute('aria-disabled') === 'true' ? toast($('#bSeam').title) : playSeam();
+const hearPart = () => S.sel ? $('#selPlay').click() : S.cur ? playCut() : toast($('#bCut').title);
+// The open item takes the marked range as its own.
+$('#selFit').onclick = () => {
+  const it = S.cur; if (!S.sel || !it) return;
+  snap(); [it.start, it.end] = S.sel.map(t => +clamp(t, 0, total()).toFixed(2)); S.sel = null;
+  touch(it); changed(); replay();
+};
+async function copySelection() {
+  const [i, j] = wordsIn(...S.sel); if (i === j) return;
+  toast(await copyText(range(i, j).map(k => S.words[k].w).join(' ')) ? T('نُسخ ✓') : T('تعذّر النسخ'));
 }
 $('#selCut').onclick = () => S.sel && newCut(...S.sel);
 $('#selBen').onclick = () => S.sel && newCut(...S.sel, BENEFIT, BENEFIT);
@@ -1317,28 +1644,51 @@ function setEdge(edge, t) {
 }
 const nudge = (edge, dir, fine) => { if (S.cur) setEdge(edge, fine ? S.cur[edge] + dir * .1 : nextGap(S.cur[edge], dir)); };
 
-/* ---------- undo (Ctrl+Z) ---------- */
-const undoStack = [];
+/* ---------- undo (Ctrl+Z) and redo (Ctrl+Shift+Z, Ctrl+Y) ---------- */
+const undoStack = [], redoStack = [];
+let redoFrom = null;               // the items as the last undo or redo left them: after any other change there is nothing to redo
+const itemsNow = () => JSON.stringify(S.items, (k, v) => k.startsWith('_') ? undefined : v);
+const canRedo = () => redoStack.length > 0 && itemsNow() === redoFrom;
 function snap() {
   if (!S.state) return;
-  const j = JSON.stringify(S.items, (k, v) => k.startsWith('_') ? undefined : v);
+  const j = itemsNow();
   if (undoStack.at(-1)?.json !== j) undoStack.push({ json: j, id: S.cur?.id });
   if (undoStack.length > 200) undoStack.shift();
 }
 function undo() {
-  if (!undoStack.length) return toast(T('لا يوجد ما يُتراجع عنه'));
+  const now = S.state ? itemsNow() : '';
+  while (undoStack.at(-1)?.json === now) undoStack.pop();      // a note that was opened and not changed is no step
+  if (!undoStack.length) { historyButtons(); return toast(T('لا يوجد ما يُتراجع عنه')); }
+  if (now !== redoFrom) redoStack.length = 0;
   const { json, id } = undoStack.pop();
-  S.items = S.state.items = JSON.parse(json);
+  redoStack.push({ json: now, id });
+  putBack(json, id);
+  toast(T('تم التراجع'));
+}
+function redo() {
+  if (!S.state || !canRedo()) return toast(T('لا يوجد ما يُعاد'));
+  const { json, id } = redoStack.pop(), was = new Map(JSON.parse(itemsNow()).map(i => [i.id, JSON.stringify(i)]));
+  undoStack.push({ json: itemsNow(), id });
+  // Show what has changed: the item that was decided or moved, or the one that is added again.
+  const changedNow = JSON.parse(json).filter(i => was.get(i.id) !== JSON.stringify(i));
+  putBack(json, changedNow.some(i => i.id === id) || !changedNow.length ? id : changedNow[0].id);
+  toast(T('أُعيد التعديل'));
+}
+function putBack(json, id) {
+  S.items = S.state.items = JSON.parse(json); redoFrom = json;
   const it = S.items.find(i => i.id === id) || null;
   stop(); S.cur = S.sel = null;
   if (it) { S.cur = it; S.playhead = Math.max(0, it.start - 3); frameItem(it); showKind(kindOf(it)); }
   renderEmpty(); changed(); markRow();
-  toast(T('تم التراجع'));
+}
+function historyButtons() {
+  $('#dUndo').setAttribute('aria-disabled', String(!undoStack.length));
+  $('#dRedo').setAttribute('aria-disabled', String(!S.state || !canRedo()));
 }
 function touch(it) {
   if (!it) return;
   if (it.status === 'pending' && it.action !== 'decide' && kindOf(it) === 'cut') it.status = 'proposed';
-  it.edited = true;
+  it.edited = it.placed = true;
   // the range that is transcribed and shown to an assistant grows with the item
   const [a, b] = it.window || [it.start, it.end];
   it.window = [Math.max(0, Math.min(a, it.start - 20)), Math.min(total(), Math.max(b, it.end + 20))];
@@ -1934,11 +2284,11 @@ $('#context').value = localGet('context') || '4';
 $('#context').onchange = e => localSet('context', e.target.value);
 $('#loop').onclick = e => {
   const on = $('#loop').getAttribute('aria-pressed') !== 'true';
-  $('#loop').setAttribute('aria-pressed', String(on));
+  for (const id of ['#loop', '#bOpts']) $(id).setAttribute('aria-pressed', String(on));
   if (on && (!run || !run.fixed)) playSeam();
 };
-$('#bPlay').onclick = togglePlay; $('#bSeam').onclick = playSeam;
-$('#bCut').onclick = () => playCut(); $('#bEdges').onclick = () => { $('#optsPop').classList.add('hidden'); playCut(true); };
+$('#bPlay').onclick = togglePlay; $('#bSeam').onclick = hearJoin;
+$('#bCut').onclick = hearPart; $('#bEdges').onclick = () => { $('#optsPop').classList.add('hidden'); playCut(true); };
 $('#prevItem').onclick = () => step(-1); $('#nextItem').onclick = () => step(1);
 $('#queueSearch').oninput = () => { findHits(); renderList(); drawMap(); };
 $('#queueSearch').onkeydown = e => {          // Enter goes through the places where it was said
@@ -1949,13 +2299,16 @@ $('#queueSearch').onkeydown = e => {          // Enter goes through the places w
   if (S.hits.length) openPlace(S.words[S.hits.find(i => S.words[i].s > S.playhead + .2) ?? S.hits[0]].s, 24);
   else if (items.length) selectItem(items[(items.indexOf(S.cur) + 1) % items.length]);
 };
-$('#reasonMore').onclick = () => { $('#iReason').classList.toggle('expanded'); renderHead(); };
+// The reason stays open from item to item for those who always read it.
+function showWhy(on) { $('#whyRow').classList.toggle('hidden', !on); $('#why').setAttribute('aria-expanded', String(on)); }
+$('#why').onclick = () => { const on = $('#whyRow').classList.contains('hidden'); showWhy(on); localSet('why', on ? 1 : ''); };
+showWhy(!!localGet('why'));
 $('#zIn').onclick = () => zoom(.5);
 $('#zOut').onclick = () => zoom(2);
 $('#zAll').onclick = () => { if (S.cur) frameItem(S.cur); else showAround(S.playhead, 24); draw(); };
 $('#bTr').onclick = () => startJob('transcribe', { from: +Math.max(0, S.view[0] - 5).toFixed(2), to: +Math.min(total(), S.view[1] + 5).toFixed(2) });
 for (const [edge, id] of [['start', '#edgeStart'], ['end', '#edgeEnd']])
-  $(id).onclick = e => { const b = e.target.closest('button'); if (b) nudge(edge, +b.dataset.d, e.shiftKey); };
+  $(id).onclick = e => { const b = e.target.closest('[data-d]'); if (b) nudge(edge, +b.dataset.d, e.shiftKey); };
 $('#bSnap').onclick = snapEdges;
 for (const [edge, id] of [['start', 'Start'], ['end', 'End']]) {
   const field = $('#t' + id);
@@ -1974,13 +2327,20 @@ for (const [edge, id] of [['start', 'Start'], ['end', 'End']]) {
 $('#dApprove').onclick = () => decide('approved');
 $('#dSortCut').onclick = () => sortCur('cut');
 $('#dSortBen').onclick = () => sortCur('benefit');
-$('#iKind').onclick = e => { const b = e.target.closest('button'); if (b) sortCur(b.dataset.k); };
 $('#dKeep').onclick = () => decide('kept');
-$('#dUndo').onclick = undo;
+$('#dUndo').onclick = undo; $('#dRedo').onclick = redo;
 $('#dReset').onclick = () => decide(S.cur?.action === 'decide' || (S.cur && kindOf(S.cur) !== 'cut') ? 'pending' : 'proposed', false);
 $('#dDelete').onclick = () => { const it = S.cur; if (!it || !confirm(T('حذف هذا البند المضاف؟'))) return; snap(); S.items.splice(S.items.indexOf(it), 1); closeItem(); changed(); };
+$('#bName').onclick = startNaming;
+$('#iName').onblur = () => { if (naming) endNaming(true); };
+$('#iName').onkeydown = e => {
+  if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); e.stopPropagation(); endNaming(true); }
+  if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); endNaming(false); }
+};
+$('#addNote').onclick = () => { showNote(true); $('#iNote').focus(); };
+$('#iNote').onblur = () => { $('#iNote').title = $('#iNote').value; showNote(!!$('#iNote').value.trim()); };
 $('#iNote').onfocus = () => snap();
-$('#iNote').oninput = e => { if (S.cur) { S.cur.note = e.target.value; S.cur.edited = true; scheduleSave(); } };
+$('#iNote').oninput = e => { if (S.cur) { S.cur.note = e.target.value; S.cur.edited = true; scheduleSave(); historyButtons(); } };
 $('#btnBulk').onclick = () => {
   const xs = S.items.filter(i => i.status === 'proposed' && i.confidence === 'high' && kindOf(i) === 'cut');
   if (!xs.length) return toast(T('لا توجد مقترحات عالية الثقة لم تُحسم'));
@@ -2081,10 +2441,7 @@ $('#btnMarkers').onclick = async () => {
 $('#iCat').onchange = e => {
   const it = S.cur; if (!it) return; snap();
   stop();
-  const c = e.target.value;
-  if (c === BENEFIT) setKind(it, 'benefit');                       // the category «فائدة» is the benefit kind
-  else { if (kindOf(it) === 'benefit') setKind(it, 'cut'); it.category = c; }
-  it.edited = true; changed(); showKind(kindOf(it));
+  it.category = e.target.value; it.edited = true; changed();
 };
 
 /* a newer release on GitHub */
@@ -2100,7 +2457,7 @@ async function checkUpdate() {
 }
 $('#btnHelp').onclick = () => openModal('#help');
 $('#btnHome').onclick = () => { location.hash = ''; };
-$('#btnSettings').onclick = openSettings;
+$('#btnSettings').onclick = $('#mSettings').onclick = openSettings;
 $('#btnList').onclick = () => openList(S.fid, S.name, S.analysis?.duration);
 $('#btnAssist').onclick = openAssist;
 $('#btnFull').onclick = () => { if (confirm(T('تفريغ الملف كاملًا يستغرق وقتًا طويلًا (قريبًا من نصف مدة التسجيل أو أكثر). متابعة؟'))) startJob('prepare', { full: true }); };
@@ -2120,10 +2477,13 @@ const paths = {
   check: 'M4 12l5 5L20 6',
   play: 'M7 4l13 8-13 8Z', pause: 'M8 5v14M16 5v14',
   loop: 'M17 2l4 4-4 4M3 12v-2a4 4 0 0 1 4-4h14M7 22l-4-4 4-4M21 12v2a4 4 0 0 1-4 4H3',
+  focus: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z',
   sliders: 'M3 6h5m4 0h9M3 12h11m4 0h3M3 18h3m4 0h11M8 4v4m10 2v4M6 16v4',
   side: 'M3 4h18v16H3zM15 4v16', sun: 'M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1M17 12a5 5 0 1 0-10 0 5 5 0 1 0 10 0',
   moon: 'M21 14A9 9 0 0 1 10 3a9 9 0 1 0 11 11Z',
-  undo: 'M9 5l-6 6 6 6M3 11h12q6 0 6 7', reset: 'M3 10a9 9 0 1 1 2 8M3 4v6h6',
+  undo: 'M9 5l-6 6 6 6M3 11h12q6 0 6 7', redo: 'M15 5l6 6-6 6M21 11H9q-6 0-6 7',
+  back: 'M15 5l-7 7 7 7', forth: 'M9 5l7 7-7 7', zoom: 'M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13M15.5 15.5L20 20M10.5 8v5M8 10.5h5',
+  pencil: 'M4 20l1-4L16 5l3 3L8 19l-4 1M14 7l3 3', reset: 'M3 10a9 9 0 1 1 2 8M3 4v6h6',
   trash: 'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7',
   fit: 'M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6', widen: 'M7 7l-5 5 5 5M17 7l5 5-5 5M2 12h20',
   magnet: 'M4 4v10a8 8 0 0 0 16 0V4h-5v10a3 3 0 0 1-6 0V4ZM4 9h5m6 0h5',
@@ -2134,18 +2494,21 @@ const paths = {
 function icon(name) {
   return `<svg aria-hidden="true" viewBox="0 0 24 24"><path d="${paths[name]}"/></svg>`;
 }
+for (const b of $$('.nudge')) { b.insertAdjacentHTML('afterbegin', icon(b.dataset.d < 0 ? 'back' : 'forth')); b.setAttribute('aria-label', b.title); }
+for (const b of $$('.edge .lbl')) b.insertAdjacentHTML('beforeend', icon('zoom'));
+$('#bName').insertAdjacentHTML('beforeend', icon('pencil'));
 function setIcon(id, name) {
   const b = $('#' + id);
   b.innerHTML = icon(name);
   b.setAttribute('aria-label', b.title);
 }
 for (const [id, name] of Object.entries({
-  bPlay: 'play', loop: 'loop', bOpts: 'sliders', dUndo: 'undo',
+  bPlay: 'play', bOpts: 'sliders', dUndo: 'undo', dRedo: 'redo',
   dReset: 'reset', dDelete: 'trash', zAll: 'fit', bSnap: 'magnet',
   prevItem: 'up', nextItem: 'down', btnHome: 'wave', btnSettings: 'gear',
 })) setIcon(id, name);
 $('#btnHome').append(T('تنقيح'));
-for (const [id, name] of Object.entries({btnList:'list', btnAssist:'spark', btnRender:'export', toggleSide:'side'})) {
+for (const [id, name] of Object.entries({btnAssist:'spark', btnRender:'export', toggleSide:'side', bFocus:'focus'})) {
   $('#' + id).insertAdjacentHTML('afterbegin', icon(name));
 }
 
@@ -2163,7 +2526,34 @@ function collapseSide(hidden, save = true) {
 }
 resizeSide(+localGet('width') || 280);
 collapseSide(innerWidth <= 720 || localGet('listHidden') === '1', false);
-$('#toggleSide').onclick = () => collapseSide(!$('#side').classList.contains('hidden'));
+$('#toggleSide').onclick = () => collapseSide(!$('#side').classList.contains('hidden'), !focused);
+
+/* ---------- focus mode ---------- */
+// The bars and the list go away and the page fills the screen. What still matters (how many are decided, a running
+// job, a save that failed) moves to the row of buttons. The list and the sizes are put back on leaving.
+let listWasHidden = false;
+function focusMode(on) {
+  if (on === focused || (on && !S.state)) return;
+  if (on) listWasHidden = $('#side').classList.contains('hidden');
+  focused = on;
+  document.body.classList.toggle('focus', on);
+  if (on) $('#focusInfo').append($('#stats'), $('#job'), $('#saveState'), $('#retrySave'));
+  else { $('#crumb').after($('#stats')); $('#btnLang').before($('#job'), $('#saveState'), $('#retrySave')); }
+  collapseSide(on || listWasHidden, false);
+  mapPick = +localGet(sizeKey('stripHeight')) || 0; textPick = +localGet(sizeKey('textHeight')) || 0; openPick = 0;
+  const b = $('#bFocus');
+  b.setAttribute('aria-pressed', String(on));
+  b.title = on ? T('اخرج من وضع التركيز (Shift+F أو Esc)') : T('وضع التركيز: التسجيل والنص والأزرار وحدها، بملء الشاشة (Shift+F)');
+  if (S.state) fitSizes();
+  if (!on) { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); return; }
+  // Where the full screen is refused, the mode still works inside the window.
+  document.documentElement.requestFullscreen?.().then(() => {
+    if (!focused) return document.exitFullscreen();
+    return navigator.keyboard?.lock?.(['Escape']);     // so that Esc first closes a dialog or a selection, where the browser allows it
+  }).catch(() => {});
+}
+$('#bFocus').onclick = () => focusMode(!focused);
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) focusMode(false); });
 grip.onpointerdown = e => grip.setPointerCapture(e.pointerId);
 grip.onpointermove = e => { if (grip.hasPointerCapture(e.pointerId)) resizeSide(Math.round(RTL ? innerWidth - e.clientX : e.clientX)); };
 grip.ondblclick = () => { resizeSide(280); localSet('width', 280); };
@@ -2177,6 +2567,7 @@ grip.onkeydown = e => {
 };
 new ResizeObserver(() => draw()).observe($('.waveBox'));
 new ResizeObserver(() => drawMap()).observe($('#mapBox'));
+new ResizeObserver(() => { if (S.state) fitSizes(); }).observe($('#about'));
 window.addEventListener('resize', () => { if (S.state) fitSizes(); });
 
 function currentTheme() { return document.documentElement.dataset.theme || (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'); }
@@ -2186,17 +2577,18 @@ function applyTheme(t, save) {
   setIcon('btnTheme', t === 'light' ? 'moon' : 'sun');
   $('#btnTheme').title = t === 'light' ? T('الوضع الليلي') : T('الوضع النهاري');
   $('#btnTheme').setAttribute('aria-label', $('#btnTheme').title);
+  $('#mTheme').textContent = $('#btnTheme').title;
   readPalette(); if (S.state) { renderList(); draw(); }
 }
 // The other language: everything is drawn again, and the open recording opens where the reader was.
-$('#btnLang').onclick = async () => {
+$('#btnLang').onclick = $('#mLang').onclick = async () => {
   stop();
   if (S.fid && !await ensureSaved()) return;
   try { if (S.cur) sessionStorage.setItem('cut.item', JSON.stringify({ fid: S.fid, item: S.cur.id })); } catch { }
   localSet('lang', RTL ? 'en' : 'ar');
   location.reload();
 };
-$('#btnTheme').onclick = () => applyTheme(currentTheme() === 'light' ? 'dark' : 'light', true);
+$('#btnTheme').onclick = $('#mTheme').onclick = () => applyTheme(currentTheme() === 'light' ? 'dark' : 'light', true);
 applyTheme(currentTheme(), false);
 
 function seek(d) {
@@ -2220,13 +2612,20 @@ window.addEventListener('keydown', e => {
       !e.target.matches('input, textarea, select')) { e.preventDefault(); return; }
   if (e.target.closest('button, a, summary') && ['Enter','NumpadEnter','Space'].includes(e.code)) return;
   if (e.key === 'Escape') {
+    const busy = modal || S.sel || drag || $('.pop:not(.hidden), #menu:not(.hidden)') || e.target.matches('input, textarea, select');
     $$('.pop, #menu').forEach(p => p.classList.add('hidden'));
     if (S.sel && !modal) { S.sel = null; draw(); }
+    if (!busy) focusMode(false);
   }
-  if (document.body.dataset.view === 'file' && !anyModal() && (e.ctrlKey || e.metaKey) && e.code === 'KeyZ' && !e.target.matches('input, textarea')) { e.preventDefault(); undo(); return; }
+  if (document.body.dataset.view === 'file' && !anyModal() && (e.ctrlKey || e.metaKey) && ['KeyZ', 'KeyY'].includes(e.code) && !e.target.matches('input, textarea')) {
+    e.preventDefault(); if (drag) return;
+    if (e.shiftKey || e.code === 'KeyY') redo(); else undo();
+    return;
+  }
   if (e.target.matches('input, textarea, select')) { if (e.key === 'Escape') e.target.blur(); return; }
   if (modal) { if (e.key === 'Escape') closeModal(modal); return; }
   if (document.body.dataset.view !== 'file') return;
+  if ((e.ctrlKey || e.metaKey) && e.code === 'KeyC' && S.sel && !String(getSelection())) { e.preventDefault(); copySelection(); return; }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   if (drag) return;
   // By place on the keyboard (e.code), so they work whatever language is being typed.
@@ -2235,7 +2634,7 @@ window.addEventListener('keydown', e => {
   const list = () => $('#toggleSide').click(), keep = () => { if (S.cur && kindOf(S.cur) === 'cut') decide('kept'); };
   const back = () => seek(fine ? -5 : -1), on = () => seek(fine ? 5 : 1);
   const map = {
-    Space: togglePlay, KeyF: playSeam, KeyG: () => S.sel ? $('#selPlay').click() : playCut(), KeyT: () => setAfter(!S.after),
+    Space: togglePlay, KeyF: () => fine ? focusMode(!focused) : hearJoin(), KeyG: hearPart, KeyT: () => setAfter(!S.after),
     KeyR: () => { if (S.cur && kindOf(S.cur) === 'cut') $('#loop').click(); },
     KeyW: () => step(-1), KeyS: () => step(1), KeyA: back, KeyD: on,
     KeyQ: () => setEdgeAtPlayhead('start'), KeyE: () => setEdgeAtPlayhead('end'),
@@ -2244,7 +2643,7 @@ window.addEventListener('keydown', e => {
     Digit1: () => choose('cut'), Digit2: () => choose('benefit'), Digit3: keep, Digit4: () => stepSpeed(-1), Digit5: () => stepSpeed(1),
     Backquote: list,
     Numpad1: () => choose('cut'), Numpad2: () => choose('benefit'), Numpad3: keep,
-    Enter: () => decide('approved'), NumpadEnter: () => decide('approved'), KeyK: keep, KeyP: playSeam, KeyL: list, KeyN: () => $('#btnAdd').click(),
+    Enter: () => decide('approved'), NumpadEnter: () => decide('approved'), KeyK: keep, KeyP: hearJoin, KeyL: list, KeyN: () => $('#btnAdd').click(),
     ArrowUp: () => step(-1), ArrowDown: () => step(1), ArrowLeft: back, ArrowRight: on,
     BracketLeft: () => stepSpeed(-1), BracketRight: () => stepSpeed(1),
   };
