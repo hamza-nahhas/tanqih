@@ -48,11 +48,16 @@ jobs:
       - name: Install, open the interface, uninstall
         shell: pwsh
         run: |
-          Start-Process .\Tanqih-Setup.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait
+          $setup = Start-Process .\Tanqih-Setup.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/LOG=setup.log' -Wait -PassThru
           $app = "$env:LOCALAPPDATA\Programs\Tanqih"
-          $link = Get-ChildItem ([Environment]::GetFolderPath('Desktop')) -Filter *.lnk |
-            Where-Object { (New-Object -ComObject WScript.Shell).CreateShortcut($_.FullName).TargetPath -like '*start-windows.bat' }
-          if (-not $link) { throw 'no desktop shortcut' }
+          # Shell.Application, because WScript.Shell cannot read a shortcut with an Arabic name
+          $desktop = (New-Object -ComObject Shell.Application).NameSpace([Environment]::GetFolderPath('Desktop'))
+          $target = $desktop.Items() | Where-Object IsLink | ForEach-Object { $_.GetLink.Path } | Where-Object { $_ -eq "$app\start-windows.bat" }
+          if ($setup.ExitCode -or -not $target) {
+            Get-Content setup.log
+            $desktop.Items() | ForEach-Object { "$($_.Path) -> $(if ($_.IsLink) { $_.GetLink.Path })" }
+            throw 'not installed, or no desktop shortcut'
+          }
           Start-Process -FilePath "$app\start-windows.bat" -WorkingDirectory $app -WindowStyle Hidden
           $ok = $false
           for ($i = 0; $i -lt 60 -and -not $ok; $i++) {
